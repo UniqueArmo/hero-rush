@@ -144,7 +144,7 @@ resize();
 
 // ---------- Welt ----------
 const LANE_W = 2.2, TRACK_HALF = 3.6, SPAWN_Z = 140, CAM_Z = -6.5;
-const G = 32, JUMP_V = 11.5;
+const G = 32, JUMP_V = 11.5, SLIDE_TIME = 0.6;
 let cam = { x: 0, y: 3.4 };
 let state = 'menu';
 let game;
@@ -155,7 +155,7 @@ function newGame() {
   const hero = HEROES.find(h => h.id === selected);
   game = {
     hero, t: 0, dist: 0, speed: 20, coins: 0, energy: 0,
-    p: { lane: 1, x: 0, y: 0, vy: 0, slide: 0, onGround: true },
+    p: { lane: 1, x: 0, y: 0, vy: 0, slide: 0, slideQueued: false, onGround: true },
     obs: [], items: [], parts: [], blds: [], rings: [],
     spawnAcc: 0, rows: 0,
     power: 0, shield: 0, invuln: 0, stumble: 0, flash: 0,
@@ -226,10 +226,12 @@ function move(dir) {
     if (blocked) { bump(); return; }
     p.lane = target;
   } else if (dir === 'up') {
-    if (p.onGround) { p.vy = JUMP_V; p.onGround = false; p.slide = 0; }
+    if (p.onGround) { p.vy = JUMP_V; p.onGround = false; p.slide = 0; p.slideQueued = false; }
   } else if (dir === 'down') {
-    if (!p.onGround) p.vy = -24;
-    p.slide = 0.75;
+    // Ducken hat eine feste Dauer und lässt sich nicht verlängern oder halten
+    if (p.slide > 0 || p.slideQueued) return;
+    if (!p.onGround) { p.vy = -24; p.slideQueued = true; } // in der Luft: schnell runter, dann ducken
+    else p.slide = SLIDE_TIME;
   }
 }
 function bump() {
@@ -294,6 +296,7 @@ cv.addEventListener('mouseup', () => { mouse = null; });
 cv.addEventListener('dblclick', activatePower);
 
 window.addEventListener('keydown', e => {
+  if (e.repeat) return; // gehaltene Taste löst nichts wiederholt aus
   const k = e.key.toLowerCase();
   if (k === 'arrowleft' || k === 'a') move('left');
   else if (k === 'arrowright' || k === 'd') move('right');
@@ -328,10 +331,13 @@ function update(dt) {
   p.x += (laneX(p.lane) - p.x) * Math.min(1, dt * 16);
   const swinging = g.power > 0 && h.power === 'swing';
   if (swinging) {
-    p.y += (4.4 - p.y) * Math.min(1, dt * 6); p.vy = 0; p.onGround = false; p.slide = 0;
+    p.y += (4.4 - p.y) * Math.min(1, dt * 6); p.vy = 0; p.onGround = false; p.slide = 0; p.slideQueued = false;
   } else if (!p.onGround) {
     p.vy -= G * dt; p.y += p.vy * dt;
-    if (p.y <= 0) { p.y = 0; p.vy = 0; p.onGround = true; }
+    if (p.y <= 0) {
+      p.y = 0; p.vy = 0; p.onGround = true;
+      if (p.slideQueued) { p.slideQueued = false; p.slide = SLIDE_TIME; }
+    }
   }
   p.slide = Math.max(0, p.slide - dt);
 
