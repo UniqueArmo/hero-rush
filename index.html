@@ -164,16 +164,20 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('herorush_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('herorush_' + k, JSON.stringify(v)); } catch (e) {} }
 };
-let bank = store.get('bank', 0);
-let best = store.get('best', 0);
+const storedNum = k => { const v = Number(store.get(k, 0)); return Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0; };
+let bank = storedNum('bank');
+let best = storedNum('best');
 let owned = store.get('owned', ['volt']);
+if (!Array.isArray(owned)) owned = ['volt'];
+owned = owned.filter(id => HEROES.some(h => h.id === id));
+if (!owned.includes('volt')) owned.unshift('volt');
 let selected = store.get('selected', 'volt');
 if (!owned.includes(selected)) selected = 'volt';
 
 // ---------- Sound (synthetisch erzeugt, keine Dateien nötig) ----------
 const sfx = (() => {
   let ac = null, master = null, musicGain = null, musicTimer = null, step = 0;
-  let muted = store.get('muted', false);
+  let muted = store.get('muted', false) === true;
   function init() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
     try {
@@ -355,7 +359,8 @@ function move(dir) {
     if (target < 0 || target > 2) { bump(); return; }
     // Bus seitlich blockiert?
     const flying = game.power > 0 && game.hero.power === 'swing';
-    const blocked = !flying && game.obs.some(o => o.type === 'bus' && o.lane === target && o.z < 0.6 && o.z + o.len > -0.6 && p.y < o.h - 0.3);
+    const yAhead = p.onGround ? p.y : p.y + Math.min(0, p.vy) * 0.12 - 0.25;
+    const blocked = !flying && game.obs.some(o => o.type === 'bus' && o.lane === target && o.z < 0.6 && o.z + o.len > -0.6 && yAhead < o.h - 0.3);
     if (blocked) { bump(); return; }
     p.lane = target;
   } else if (dir === 'up') {
@@ -370,7 +375,7 @@ function move(dir) {
 }
 function bump() {
   if (game.invuln > 0 || game.power > 0 && game.hero.power !== 'shield') return;
-  if (game.shield > 0) { game.shield = 0; toast('Schild!', game.hero.color); return; }
+  if (game.shield > 0) { game.shield = 0; game.power = 0; game.invuln = 0.6; toast('Schild gebrochen!', game.hero.color); return; }
   if (game.stumble > 0) { die('Zweimal gestolpert – Dr. Krake hat dich!'); return; }
   game.stumble = 4; game.invuln = 0.6; game.flash = 0.25; game.shake = 0.35; sfx.bump();
   toast('Achtung!', '#ff5a5a');
@@ -456,9 +461,11 @@ function update(dt) {
   g.dist += d;
 
   // Timer
+  const hadPower = g.power > 0;
   g.power = Math.max(0, g.power - dt);
   g.shield = Math.max(0, g.shield - dt);
   g.invuln = Math.max(0, g.invuln - dt);
+  if (hadPower && g.power <= 0 && (h.power === 'swing' || h.power === 'dash')) g.invuln = Math.max(g.invuln, h.power === 'swing' ? 1.2 : 0.7); // faire Landung
   g.flash = Math.max(0, g.flash - dt);
   g.stumble = Math.max(0, g.stumble - dt);
   g.comboT = Math.max(0, g.comboT - dt); if (g.comboT <= 0) g.combo = 0;
@@ -477,14 +484,15 @@ function update(dt) {
   } else {
     // Boden unter dem Helden: Strecke (0) oder Busdach, wenn er schon darüber ist
     const lane = Math.round(p.x / LANE_W) + 1;
-    let floor = 0;
+    let floor = 0, rampFloor = 0;
     for (const o of g.obs) {
       if (o.type === 'bus' && !o.gone && o.lane === lane && o.z < 0.45 && o.z + o.len > -0.45 && p.y >= o.h - 0.3) floor = Math.max(floor, o.h);
-      if (o.type === 'ramp' && !o.gone && o.lane === lane && o.z < 0.45 && o.z + o.len > -0.45) floor = Math.max(floor, o.h * Math.min(1, Math.max(0, (0.5 - o.z) / (o.len - 1))));
+      if (o.type === 'ramp' && !o.gone && o.lane === lane && o.z < 0.45 && o.z + o.len > -0.45) { rampFloor = Math.max(rampFloor, o.h * Math.min(1, Math.max(0, (0.5 - o.z) / (o.len - 1)))); floor = Math.max(floor, rampFloor); }
     }
     if (p.onGround && p.y > floor + 0.01) p.onGround = false; // vom Bus heruntergelaufen
     if (!p.onGround) {
       p.vy -= G * dt; p.y += p.vy * dt;
+      if (p.y < rampFloor) p.y = rampFloor; // nie unter die Rampenfläche
       if (p.y <= floor && p.vy <= 0) {
         p.y = floor; p.vy = 0; p.onGround = true;
         if (p.slideQueued) { p.slideQueued = false; p.slide = SLIDE_TIME; }
@@ -580,14 +588,23 @@ function updateParts(dt) {
   game.parts = game.parts.filter(q => q.life > 0);
 }
 
+function bankRun() { // Münzen und Rekord genau einmal gutschreiben
+  const g = game;
+  if (!g || g.banked) return false;
+  g.banked = true;
+  const score = currentScore();
+  bank += g.coins; store.set('bank', bank);
+  const isBest = score > best; if (isBest) { best = score; store.set('best', best); }
+  return isBest;
+}
 function die(msg) {
   const g = game;
+  if (g.dead) return;
   g.dead = true; g.flash = 0.4; g.shake = 0.7;
   sfx.crash(); sfx.stopMusic();
   burst(g.p.x, 1, 0.5, g.hero.color, 24);
   const score = currentScore();
-  bank += g.coins; store.set('bank', bank);
-  const isBest = score > best; if (isBest) { best = score; store.set('best', best); }
+  const isBest = bankRun();
   setTimeout(() => {
     state = 'over';
     $('overMsg').textContent = msg;
@@ -1327,7 +1344,7 @@ function render(dt) {
   });
 
   // Staub beim Laufen
-  if (game && !game.dead && p.onGround && p.slide <= 0 && Math.random() < 0.12) {
+  if (game && state === 'play' && !game.dead && p.onGround && p.slide <= 0 && Math.random() < 0.12) {
     game.parts.push({ x: p.x + (Math.random() - 0.5) * 0.4, y: p.y + 0.05, z: 0.3, vx: (Math.random() - 0.5) * 1.5, vy: Math.random() * 1.5, vz: -2 - Math.random() * 2, life: 0.35, col: '#d9c2b0' });
   }
   // Partikel
@@ -1344,7 +1361,7 @@ function render(dt) {
   if (partMesh.instanceColor) partMesh.instanceColor.needsUpdate = true;
 
   // Kamera
-  if (game) { game.shake = Math.max(0, (game.shake || 0) - dt); }
+  if (game && state !== 'pause') { game.shake = Math.max(0, (game.shake || 0) - dt); }
   const sh = game ? game.shake || 0 : 0;
   const dashing = game && game.power > 0 && game.hero.power === 'dash';
   const fovTarget = camera.userData.baseFov + (dashing ? 5 : 0);
@@ -1572,18 +1589,24 @@ updateMuteBtn();
 $('playBtn').onclick = startGame;
 $('againBtn').onclick = startGame;
 $('heroesBtn').onclick = () => { sfx.stopMusic(); state = 'menu'; game = null; buildCards(); showScreen('menu'); };
-$('quitBtn').onclick = () => { sfx.stopMusic(); state = 'menu'; game = null; buildCards(); showScreen('menu'); };
+$('quitBtn').onclick = () => { sfx.stopMusic(); bankRun(); state = 'menu'; game = null; buildCards(); showScreen('menu'); };
 $('resumeBtn').onclick = togglePause;
 $('pauseBtn').onclick = togglePause;
 $('powerBtn').addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); activatePower(); }, { passive: false });
 $('powerBtn').addEventListener('click', activatePower);
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (b) b.blur(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') togglePause(); });
 
 // ---------- Loop ----------
 let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (state === 'play' && game) { update(dt); updateHUD(); }
+  if (state === 'play' && game) {
+    // feste Teilschritte: Kollisionen sind unabhängig von der Bildrate
+    let left = dt;
+    while (left > 1e-6 && state === 'play' && game) { const st = Math.min(left, 1 / 120); update(st); left -= st; }
+    if (game) updateHUD();
+  }
   else if ((state === 'over') && game) update(dt);
   if (!game) { cam.x = Math.sin(now / 2500) * 0.5; cam.y = 3.4; }
   render(dt);
