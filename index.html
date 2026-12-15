@@ -1189,138 +1189,176 @@ function placeItem(it, m, t) {
 }
 
 // --- Helden in 3D ---
-const G_LEG = new THREE.CapsuleGeometry(0.11, 0.5, 4, 10);
-const G_ARM = new THREE.CapsuleGeometry(0.085, 0.42, 4, 10);
-const G_TORSO = new THREE.CapsuleGeometry(0.28, 0.42, 6, 14);
-const G_HEAD = new THREE.SphereGeometry(0.21, 22, 16);
-const G_HAND = new THREE.SphereGeometry(0.09, 10, 8);
+// Weiche Körperteile: gedrehte Profile (Lathe) statt Würfel, Gelenke an Knie und Ellbogen
+function limbGeo(len, r0, r1) {
+  const pts = [], n = 6;
+  for (let i = 0; i <= n; i++) { const a = -Math.PI / 2 + (i / n) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(0.0005, Math.cos(a) * r1), -len + Math.sin(a) * r1)); }
+  for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(0.0005, Math.cos(a) * r0), Math.sin(a) * r0)); }
+  return new THREE.LatheGeometry(pts, 16);
+}
+const G_THIGH = limbGeo(0.4, 0.13, 0.1), G_SHIN = limbGeo(0.36, 0.1, 0.085);
+const G_UARM = limbGeo(0.27, 0.098, 0.082), G_FARM = limbGeo(0.25, 0.082, 0.07);
+const G_BALL = new THREE.SphereGeometry(1, 22, 16);
+const G_HEAD = new THREE.SphereGeometry(0.21, 26, 18);
+const G_TORSO = new THREE.LatheGeometry(new THREE.SplineCurve([[0.02, 0.85], [0.2, 0.88], [0.245, 0.97], [0.215, 1.1], [0.24, 1.24], [0.295, 1.38], [0.29, 1.48], [0.2, 1.57], [0.02, 1.6]]
+  .map(p => new THREE.Vector2(p[0], p[1]))).getPoints(26).map(p => { p.x = Math.max(0.0005, p.x); return p; }), 24);
+const G_CUFF = new THREE.CylinderGeometry(1, 0.94, 1, 18);
+const G_RINGH = new THREE.TorusGeometry(1, 0.12, 8, 30).rotateX(Math.PI / 2);
+const G_FIN = new THREE.ConeGeometry(0.06, 0.34, 14);
+const G_DISC = new THREE.CylinderGeometry(0.13, 0.13, 0.05, 22).rotateX(Math.PI / 2);
+const G_VISOR = new THREE.TorusGeometry(0.195, 0.032, 8, 18, 1.6).rotateX(Math.PI / 2).rotateY(Math.PI / 2 + 0.8);
+const G_HRING = new THREE.TorusGeometry(0.21, 0.027, 8, 28).rotateX(Math.PI / 2);
+const G_KNOT = new THREE.TorusKnotGeometry(0.075, 0.017, 48, 6);
+const G_NOZZLE = new THREE.CylinderGeometry(0.07, 0.09, 0.36, 14);
+const G_HANDLE = new THREE.CylinderGeometry(0.035, 0.035, 1.15, 10);
+const G_BOLT = (() => { const s = new THREE.Shape(); [[0.03, 0.17], [-0.1, -0.01], [-0.015, -0.01], [-0.05, -0.17], [0.1, 0.03], [0.015, 0.03]].forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y)); return new THREE.ShapeGeometry(s); })();
+const G_EMBLEM = new THREE.CircleGeometry(0.2, 28);
+const G_CLOAK = (() => {
+  const sh = new THREE.Shape(); sh.moveTo(-0.4, 0); sh.lineTo(0.4, 0); sh.quadraticCurveTo(0.56, -0.5, 0.52, -0.95);
+  for (let i = 1; i <= 6; i++) sh.quadraticCurveTo(0.52 - (i - 0.5) * 1.04 / 6, -1.08, 0.52 - i * 1.04 / 6, -0.95);
+  sh.quadraticCurveTo(-0.56, -0.5, -0.4, 0);
+  return new THREE.ShapeGeometry(sh, 6);
+})();
 const HERO_COL = {
   volt:    { suit: '#19d3c5', limb: '#0e8f86', boot: '#ffffff', arm: '#19d3c5', head: '#19d3c5', m: 0.25, r: 0.4 },
   bastion: { suit: '#2f8f55', limb: '#3a3f46', boot: '#2a2e33', arm: '#2f8f55', head: '#3a3f46', m: 0.65, r: 0.32 },
   weaver:  { suit: '#ff7a1a', limb: '#1a1a1a', boot: '#ff7a1a', arm: '#1a1a1a', head: '#1a1a1a', m: 0.1, r: 0.6 },
   donar:   { suit: '#2b3550', limb: '#2b3550', boot: '#4a3320', arm: '#c99b7a', head: '#c99b7a', m: 0.1, r: 0.7 },
 };
+const HERO_BUILD = {   // sw = Schulterbreite, ts = Torso-Breite/Tiefe, lk = Stärke der Glieder
+  volt:    { sw: 0.35, ts: [0.95, 0.72], lk: 1 },
+  bastion: { sw: 0.45, ts: [1.28, 0.92], lk: 1.3 },
+  weaver:  { sw: 0.34, ts: [0.9, 0.68], lk: 0.9 },
+  donar:   { sw: 0.44, ts: [1.22, 0.86], lk: 1.25 },
+};
 function buildHero(h) {
-  const C = HERO_COL[h.id];
+  const C = HERO_COL[h.id], B = HERO_BUILD[h.id];
   const mo = { m: C.m, r: C.r };
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const upP = new THREE.Group(); upP.position.y = 0.92; body.add(upP);       // Oberkörper neigt sich um die Hüfte
+  const up = new THREE.Group(); up.position.y = -0.92; upP.add(up);
+  const head = new THREE.Group(); head.position.set(0, 1.83, 0); head.scale.setScalar(1.2); up.add(head);
+  const hd = m => { m.position.y -= 1.95; head.add(m); return m; };          // Kopf-Teile (alte Kopfhöhe 1,95 als Bezug)
+  const ball = (m, x, y, z, sx, sy, sz, sh = true) => mesh(G_BALL, m, x, y, z, sx, sy, sz, sh);
   const mSuit = mat(C.suit, mo), mLimb = mat(C.limb, mo), mBoot = mat(C.boot, { r: 0.4 }), mArm = mat(C.arm, mo), mHead = mat(C.head, mo);
+  const white = mat('#ffffff', { r: 0.35 }), metal = mat('#3a3f46', { m: 0.7, r: 0.3 }), dark = mat('#14161f', { r: 0.6 }), eyeW = basic('#ffffff');
+  const gold = mat('#e8c35a', { m: 0.8, r: 0.3 }), leather = mat('#6b4a2b', { r: 0.8 });
+  const F = -1, tz = 0.24 * B.ts[1];
+  const knees = [], elbows = [];
   const legs = [-1, 1].map(s => {
-    const pv = new THREE.Group(); pv.position.set(s * 0.15, 0.92, 0);
-    pv.add(mesh(G_LEG, mLimb, 0, -0.4, 0));
-    pv.add(mesh(G_BOX, mBoot, 0, -0.84, -0.05, 0.22, 0.14, 0.36));
+    const pv = new THREE.Group(); pv.position.set(s * (B.lk > 1.1 ? 0.155 : 0.135), 0.92, 0);
+    pv.add(mesh(G_THIGH, mLimb, 0, 0, 0, B.lk, 1, B.lk));
+    const kn = new THREE.Group(); kn.position.y = -0.4; pv.add(kn); knees.push(kn);
+    kn.add(mesh(G_SHIN, mLimb, 0, 0, 0, B.lk, 1, B.lk));
+    kn.add(mesh(G_CUFF, mBoot, 0, -0.29, 0, 0.1 * B.lk, 0.2, 0.1 * B.lk));
+    kn.add(ball(mBoot, 0, -0.43, -0.06, 0.115 * Math.min(1.15, B.lk), 0.09, 0.2));
     body.add(pv); return pv;
   });
-  const torso = mesh(G_TORSO, mSuit, 0, 1.28, 0, 1.15, 1, 0.75); body.add(torso);
+  up.add(mesh(G_TORSO, mSuit, 0, 0, 0, B.ts[0], 1, B.ts[1]));
+  const capMat = h.id === 'volt' ? white : h.id === 'bastion' ? metal : mArm;
+  const cuffMat = h.id === 'donar' ? gold : h.id === 'volt' ? white : h.id === 'bastion' ? metal : mat(C.limb, { r: 0.5 });
+  const handMat = h.id === 'donar' ? mArm : h.id === 'volt' ? white : mLimb;
   const arms = [-1, 1].map(s => {
-    const pv = new THREE.Group(); pv.position.set(s * 0.42, 1.62, 0);
-    pv.add(mesh(G_ARM, mArm, 0, -0.3, 0));
-    pv.add(mesh(G_HAND, h.id === 'donar' ? mArm : mLimb, 0, -0.6, 0));
-    body.add(pv); return pv;
+    const pv = new THREE.Group(); pv.position.set(s * B.sw, 1.5, 0);
+    pv.add(mesh(G_UARM, mArm, 0, 0, 0, B.lk, 1, B.lk));
+    pv.add(ball(capMat, 0, 0.01, 0, (h.id === 'bastion' ? 0.17 : 0.118 * B.lk), (h.id === 'bastion' ? 0.15 : 0.11 * B.lk), (h.id === 'bastion' ? 0.17 : 0.118 * B.lk)));
+    const el = new THREE.Group(); el.position.y = -0.27; pv.add(el); elbows.push(el);
+    el.add(mesh(G_FARM, mArm, 0, 0, 0, B.lk, 1, B.lk));
+    el.add(mesh(G_CUFF, cuffMat, 0, -0.19, 0, 0.088 * B.lk, h.id === 'bastion' ? 0.2 : 0.11, 0.088 * B.lk));
+    const hk = 0.092 * Math.min(1.2, B.lk); el.add(ball(handMat, 0, -0.31, 0, hk, hk * 1.08, hk));
+    up.add(pv); return pv;
   });
-  const head = mesh(G_HEAD, mHead, 0, 1.95, 0); body.add(head);
-  const white = mat('#ffffff', { r: 0.35 });
+  head.add(mesh(G_HEAD, mHead));
+  // Gürtel mit Schnalle
+  const beltCol = { volt: '#0b5f59', bastion: '#22262b', weaver: '#1a1a1a', donar: '#6b4a2b' }[h.id];
+  up.add(mesh(G_RINGH, mat(beltCol, { r: 0.5 }), 0, 1.0, 0, 0.236 * B.ts[0], 0.3, 0.236 * B.ts[1]));
+  up.add(ball(h.id === 'donar' ? gold : mat('#dfe6f5', { m: 0.8, r: 0.25 }), 0, 1.0, F * (tz + 0.02), 0.065, 0.05, 0.022, false));
+  const eye = (x, y, w, hgt, rot, m = eyeW, z = 0.192) => { const e = ball(m, x, y, F * z, w, hgt, 0.02, false); e.rotation.z = rot; hd(e); };
 
   if (h.id === 'volt') {
-    body.add(mesh(G_BOX, basic('#e8fffd'), 0, 1.3, 0.215, 0.08, 0.86, 0.02, false));
-    for (const s of [-1, 1]) {
-      const fin = mesh(new THREE.ConeGeometry(0.06, 0.34, 8), white, s * 0.2, 2.06, 0.04);
-      fin.rotation.z = -s * 0.95; fin.rotation.x = 0.3; body.add(fin);
-    }
-    for (const leg of legs) leg.add(mesh(G_BOX, basic('#bffff8'), 0, -0.4, 0.11, 0.05, 0.5, 0.02, false));
+    for (const s of [-1, 1]) { const fin = mesh(G_FIN, white, s * 0.2, 2.06, 0.04); fin.rotation.z = -s * 0.95; fin.rotation.x = 0.3; hd(fin); }
+    hd(ball(basic('#ffe14d'), 0, 2.0, 0.02, 0.03, 0.2, 0.2, false));                       // gelber Kamm über den Helm
+    up.add(ball(basic('#e8fffd'), 0, 1.27, 0.15, 0.035, 0.3, 0.035, false));                 // Rückenstreifen
+    for (const l of legs) l.add(ball(basic('#bffff8'), 0, -0.2, 0.112, 0.022, 0.15, 0.02, false));
+    eye(-0.085, 1.975, 0.058, 0.027, -0.3); eye(0.085, 1.975, 0.058, 0.027, 0.3);
+    const em = mesh(G_EMBLEM, basic('#0b5f59', { side: THREE.DoubleSide }), 0, 1.37, F * (tz + 0.036), 0.75, 0.75, 1, false); up.add(em);
+    const bm = mesh(G_BOLT, basic('#ffe14d', { side: THREE.DoubleSide }), 0, 1.37, F * (tz + 0.041), 0.75, 0.75, 1, false); up.add(bm);
   } else if (h.id === 'bastion') {
-    torso.scale.set(1.3, 1.05, 0.85);
-    for (const s of [-1, 1]) body.add(mesh(new THREE.SphereGeometry(0.17, 16, 12), mat('#3a3f46', { m: 0.7, r: 0.3 }), s * 0.45, 1.68, 0));
-    const core = mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.05, 6).rotateX(Math.PI / 2), basic('#8affb8'), 0, 1.34, 0.25, 1, 1, 1, false);
-    body.add(core);
-    const cg = glow('#5dff9a', 1.1, 0.8); cg.position.set(0, 1.34, 0.32); body.add(cg);
-    const band = mesh(new THREE.TorusGeometry(0.205, 0.028, 6, 26).rotateX(Math.PI / 2), basic('#8affb8'), 0, 1.95, 0, 1, 1, 1, false); body.add(band);
-    for (const s of [-1, 1]) {
-      body.add(mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.36, 10), mat('#2a2e33', { m: 0.7, r: 0.3 }), s * 0.17, 1.4, 0.27));
-      const fl = glow('#ff9a3a', 0.7, 0.9); fl.position.set(s * 0.17, 1.17, 0.3); body.add(fl);
+    hd(mesh(G_HRING, basic('#8affb8'), 0, 2.07, 0, 0.82, 1, 0.82, false));
+    hd(mesh(G_VISOR, basic('#8affb8'), 0, 1.965, 0, 1, 1.25, 1, false));
+    hd(ball(metal, 0, 2.03, 0.03, 0.05, 0.19, 0.2));                                         // Helmkamm
+    for (const zz of [1, F]) {                                                               // leuchtender Kern vorn und hinten
+      up.add(mesh(G_DISC, metal, 0, 1.35, zz * (tz + 0.045), 1.35, 1.35, 1));
+      up.add(mesh(G_DISC, basic('#7dffb0'), 0, 1.35, zz * (tz + 0.06), 0.62, 0.62, 1, false));
+      const cg = glow('#5dff9a', 0.6, 0.4); cg.position.set(0, 1.35, zz * (tz + 0.12)); up.add(cg);
     }
-  } else if (h.id === 'weaver') {
-    const hood = mesh(G_HEAD, mat('#1a1a1a', { r: 0.8 }), 0, 1.96, 0.02, 1.15, 1.12, 1.15); body.add(hood);
-    const tip = mesh(new THREE.ConeGeometry(0.12, 0.3, 10), mat('#1a1a1a', { r: 0.8 }), 0, 2.08, 0.2); tip.rotation.x = 1.2; body.add(tip);
     for (const s of [-1, 1]) {
-      const z = mesh(G_BOX, mat('#1a1a1a'), s * 0.15, 1.3, 0.215, 0.05, 0.7, 0.02, false); z.rotation.z = s * 0.5; body.add(z);
+      up.add(mesh(G_NOZZLE, mat('#2a2e33', { m: 0.7, r: 0.3 }), s * 0.2, 1.3, tz + 0.07));
+      const fl = glow('#ff9a3a', 0.45, 0.7); fl.position.set(s * 0.2, 1.08, tz + 0.09); up.add(fl);
     }
-    for (const a of arms) a.add(mesh(G_BOX, basic('#ffd27a'), 0, -0.5, 0, 0.2, 0.08, 0.2, false));
-  } else if (h.id === 'donar') {
-    body.add(mesh(G_BOX, mat('#c4501d', { r: 0.8 }), 0, 1.92, 0.08, 0.44, 0.32, 0.32));
-    body.add(mesh(G_BOX, mat('#c4501d', { r: 0.8 }), 0, 1.66, 0.17, 0.36, 0.42, 0.1));
-    body.add(mesh(new THREE.TorusGeometry(0.215, 0.026, 6, 26).rotateX(Math.PI / 2), mat('#c8d2e8', { m: 0.9, r: 0.2 }), 0, 2.02, 0, 1, 1, 1, false));
-    const sh = new THREE.Shape(); sh.moveTo(-0.46, 0); sh.lineTo(0.46, 0); sh.lineTo(0.56, -1.0);
-    for (let i = 1; i <= 8; i++) sh.lineTo(0.56 - i * 1.12 / 8, -1.0 + (i % 2 ? 0.12 : 0));
-    sh.lineTo(-0.46, 0);
-    const cloak = mesh(new THREE.ShapeGeometry(sh), mat('#7a5532', { r: 1, side: THREE.DoubleSide }), 0, 1.72, 0.26);
-    cloak.rotation.x = 0.12; body.add(cloak);
-    body.add(mesh(G_BOX, mat('#9b7046', { r: 1 }), 0, 1.72, 0.05, 0.98, 0.15, 0.5));
-    const handle = mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.15, 8), mat('#6b4a2b'), 0.05, 1.42, 0.35); handle.rotation.z = -0.65; body.add(handle);
-    body.add(mesh(G_BOX, mat('#d8dde8', { m: 0.9, r: 0.2 }), 0.4, 1.9, 0.35, 0.34, 0.3, 0.04));
-    body.add(mesh(G_BOX, basic('#7fd0ff'), 0.4, 1.9, 0.375, 0.12, 0.12, 0.01, false));
-  }
-  // Vorderseite (-z): Gesicht, Emblem, Gürtel, Handschuhe
-  const F = -1, eyeW = basic('#ffffff'), dark = mat('#14161f', { r: 0.6 });
-  const beltCol = { volt: '#0b5f59', bastion: '#22262b', weaver: '#1a1a1a', donar: '#6b4a2b' }[h.id];
-  body.add(mesh(G_BOX, mat(beltCol, { r: 0.5 }), 0, 1.0, 0, 0.6, 0.08, 0.44));
-  body.add(mesh(G_BOX, mat(h.id === 'donar' ? '#e8c35a' : '#dfe6f5', { m: 0.8, r: 0.25 }), 0, 1.0, F * 0.225, 0.12, 0.1, 0.03, false));
-  for (const a of arms) a.add(mesh(new THREE.CylinderGeometry(0.1, 0.095, 0.16, 12), mat(h.id === 'donar' ? '#6b4a2b' : C.boot === '#ffffff' ? '#ffffff' : C.limb, { r: 0.5 }), 0, -0.47, 0));
-  for (const l of legs) l.add(mesh(new THREE.CylinderGeometry(0.125, 0.12, 0.14, 12), mBoot, 0, -0.7, 0));
-  const eye = (x, y, w, hgt, rot, m = eyeW) => { const e = mesh(G_BOX, m, x, y, F * 0.2, w, hgt, 0.04, false); e.rotation.z = rot; body.add(e); };
-  if (h.id === 'volt') {
-    eye(-0.085, 1.975, 0.1, 0.045, -0.3); eye(0.085, 1.975, 0.1, 0.045, 0.3);
-    const bolt = new THREE.Shape(); [[0.03, 0.17], [-0.1, -0.01], [-0.015, -0.01], [-0.05, -0.17], [0.1, 0.03], [0.015, 0.03]].forEach(([x, y], i) => i ? bolt.lineTo(x, y) : bolt.moveTo(x, y));
-    const bm = mesh(new THREE.ShapeGeometry(bolt), basic('#ffe14d', { side: THREE.DoubleSide }), 0, 1.36, F * 0.222, 1, 1, 1, false); body.add(bm);
-    body.add(mesh(new THREE.CircleGeometry(0.2, 24), basic('#0b5f59', { side: THREE.DoubleSide }), 0, 1.36, F * 0.217, 1, 1, 1, false));
-    for (const sx of [-1, 1]) body.add(mesh(G_BOX, white, sx * 0.3, 1.62, 0, 0.2, 0.07, 0.3));
-  } else if (h.id === 'bastion') {
-    body.add(mesh(G_BOX, basic('#8affb8'), 0, 1.965, F * 0.19, 0.27, 0.055, 0.05, false));
-    body.add(mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.05, 6).rotateX(Math.PI / 2), basic('#8affb8'), 0, 1.36, F * 0.24, 1, 1, 1, false));
-    const cg2 = glow('#5dff9a', 1.0, 0.7); cg2.position.set(0, 1.36, F * 0.3); body.add(cg2);
-    body.add(mesh(G_BOX, mat('#3a3f46', { m: 0.7, r: 0.3 }), 0, 1.13, F * 0.2, 0.44, 0.12, 0.06));
-    for (const a of arms) a.add(mesh(G_BOX, mat('#3a3f46', { m: 0.7, r: 0.3 }), 0, -0.32, 0, 0.22, 0.2, 0.22));
-    for (const l of legs) l.add(mesh(G_BOX, mat('#2f8f55', { m: 0.65, r: 0.32 }), 0, -0.36, F * 0.08, 0.2, 0.2, 0.12));
+    up.add(ball(metal, 0, 1.13, F * (tz - 0.02), 0.2, 0.06, 0.05));
+    knees.forEach(k => k.add(ball(mSuit, 0, 0, F * 0.09, 0.1, 0.11, 0.07)));
   } else if (h.id === 'weaver') {
-    body.add(mesh(new THREE.CircleGeometry(0.15, 20), basic('#2a2a2a', { side: THREE.DoubleSide }), 0, 1.95, F * 0.238, 1, 1, 1, false));
-    const e1 = mesh(G_BOX, eyeW, -0.07, 1.965, F * 0.24, 0.09, 0.05, 0.02, false); e1.rotation.z = -0.35; body.add(e1);
-    const e2 = mesh(G_BOX, eyeW, 0.07, 1.965, F * 0.24, 0.09, 0.05, 0.02, false); e2.rotation.z = 0.35; body.add(e2);
-    const dia = mesh(G_BOX, dark, 0, 1.38, F * 0.215, 0.2, 0.2, 0.03, false); dia.rotation.z = Math.PI / 4; body.add(dia);
-    for (const r of [0, Math.PI / 2]) { const ln = mesh(G_BOX, basic('#ffd27a'), 0, 1.38, F * 0.235, 0.24, 0.025, 0.01, false); ln.rotation.z = r; body.add(ln); }
-    body.add(mesh(G_BOX, dark, 0, 1.68, 0, 0.7, 0.1, 0.36));
+    const hood = mat('#1a1a1a', { r: 0.8 });
+    hd(mesh(G_HEAD, hood, 0, 1.96, 0.02, 1.15, 1.12, 1.15));
+    const tip = mesh(new THREE.ConeGeometry(0.12, 0.3, 14), hood, 0, 2.08, 0.2); tip.rotation.x = 1.2; hd(tip);
+    up.add(ball(hood, 0, 1.55, 0.02, 0.37, 0.1, 0.25));                                      // Schulterkragen der Kapuze
+    hd(ball(basic('#2a2a2a'), 0, 1.95, F * 0.1, 0.15, 0.15, 0.142, false));
+    eye(-0.07, 1.965, 0.052, 0.03, -0.35, eyeW, 0.238); eye(0.07, 1.965, 0.052, 0.03, 0.35, eyeW, 0.238);
+    const knot = basic('#ffd27a');
+    up.add(mesh(G_KNOT, dark, 0, 1.37, F * (tz + 0.035), 1.15, 1.15, 0.3, false));                 // Faden-Emblem vorn
+    up.add(mesh(G_KNOT, knot, 0, 1.3, tz + 0.03, 1.25, 1.25, 0.3, false));                   // und hinten
+    elbows.forEach(e => e.add(mesh(G_RINGH, knot, 0, -0.12, 0, 0.085, 0.16, 0.085, false)));
   } else if (h.id === 'donar') {
-    eye(-0.075, 1.99, 0.05, 0.05, 0, dark); eye(0.075, 1.99, 0.05, 0.05, 0, dark);
-    body.add(mesh(G_BOX, mat('#c4501d', { r: 0.8 }), 0, 1.84, F * 0.17, 0.3, 0.2, 0.12));
-    body.add(mesh(G_BOX, mat('#c4501d', { r: 0.8 }), 0, 1.73, F * 0.16, 0.18, 0.12, 0.1));
-    const strap = mesh(G_BOX, mat('#6b4a2b', { r: 0.8 }), 0, 1.33, F * 0.215, 0.09, 0.78, 0.03); strap.rotation.z = 0.65; body.add(strap);
-    for (const a of arms) a.add(mesh(new THREE.TorusGeometry(0.095, 0.02, 6, 16).rotateX(Math.PI / 2), mat('#e8c35a', { m: 0.8, r: 0.3 }), 0, -0.16, 0, 1, 1, 1, false));
+    const hair = mat('#c4501d', { r: 0.8 }), fur = mat('#9b7046', { r: 1 }), steel = mat('#d8dde8', { m: 0.9, r: 0.2 });
+    hd(ball(hair, 0, 2.0, 0.045, 0.222, 0.19, 0.222));                                       // Haare
+    hd(ball(hair, 0, 1.84, 0.13, 0.17, 0.2, 0.11));
+    hd(mesh(G_HRING, mat('#c8d2e8', { m: 0.9, r: 0.2 }), 0, 2.02, 0, 1.04, 1, 1.04, false));
+    hd(ball(hair, 0, 1.84, F * 0.15, 0.15, 0.12, 0.085));                                    // Bart
+    hd(ball(hair, 0, 1.74, F * 0.14, 0.09, 0.11, 0.07));
+    hd(ball(mHead, 0, 1.93, F * 0.205, 0.03, 0.035, 0.03));                                  // Nase
+    eye(-0.075, 1.99, 0.026, 0.03, 0, dark, 0.196); eye(0.075, 1.99, 0.026, 0.03, 0, dark, 0.196);
+    const cloak = mesh(G_CLOAK, mat('#7a5532', { r: 1, side: THREE.DoubleSide }), 0, 1.6, tz + 0.06); cloak.rotation.x = 0.1; up.add(cloak);
+    up.add(ball(fur, 0, 1.56, 0.03, 0.5, 0.11, 0.3));                                        // Fellkragen
+    for (const s of [-1, 1]) up.add(ball(fur, s * 0.33, 1.58, 0.1, 0.2, 0.12, 0.2));
+    const handle = mesh(G_HANDLE, leather, 0.05, 1.4, tz + 0.14); handle.rotation.z = -0.65; up.add(handle);
+    up.add(ball(steel, 0.42, 1.88, tz + 0.14, 0.2, 0.17, 0.022));                            // Axtblatt
+    up.add(ball(basic('#7fd0ff'), 0.42, 1.88, tz + 0.158, 0.055, 0.055, 0.01, false));
+    const strap = ball(leather, 0, 1.33, F * (tz - 0.012), 0.045, 0.36, 0.035, false); strap.rotation.z = 0.65; up.add(strap);
   }
-  return { root, body, legs, arms, slideK: 0, id: h.id };
+  return { root, body, legs, arms, knees, elbows, up: upP, head, slideK: 0, id: h.id };
 }
 function poseHero(H, t, st) {
-  const L = H.legs, A = H.arms;
+  const L = H.legs, A = H.arms, K = H.knees, E = H.elbows, U = H.up, HD = H.head;
   L[0].rotation.z = L[1].rotation.z = 0;
+  U.rotation.set(0, 0, 0); HD.rotation.x = 0;
   if (st.idle) {
-    // ruhiges Atmen + (im Showroom) Heldenpose: Faust nach oben, breiter Stand
-    const k = st.pose || 0, sw = Math.sin(t * 1.6) * 0.06 * (1 - k);
-    L[0].rotation.x = L[1].rotation.x = 0;
-    L[0].rotation.z = -0.16 * k; L[1].rotation.z = 0.16 * k;
-    A[0].rotation.x = sw + 0.08; A[0].rotation.z = -0.08 - 0.5 * k;
-    A[1].rotation.x = -sw + 0.08 + 2.75 * k; A[1].rotation.z = 0.08 + 0.12 * k;
-    H.body.position.y = Math.sin(t * 1.6) * 0.012 + 0.03 * k;
+    // ruhiges Atmen + (im Showroom) Heldenpose: Faust nach oben, andere Hand angewinkelt, breiter Stand
+    const k = st.pose || 0, sw = Math.sin(t * 1.6) * 0.05 * (1 - k);
+    L[0].rotation.x = L[1].rotation.x = 0; K[0].rotation.x = K[1].rotation.x = 0;
+    L[0].rotation.z = -0.06 - 0.13 * k; L[1].rotation.z = 0.06 + 0.13 * k;
+    A[0].rotation.x = sw + 0.1; A[0].rotation.z = -0.16 - 0.4 * k; E[0].rotation.x = 0.3 + 1.1 * k;
+    A[1].rotation.x = -sw + 0.1 + 2.55 * k; A[1].rotation.z = 0.16 - 0.04 * k; E[1].rotation.x = 0.3 + 0.5 * k;
+    U.rotation.x = 0.05 * k; HD.rotation.x = -0.08 * k;
+    H.body.position.y = Math.sin(t * 1.6) * 0.012 - 0.016 * k;
   } else if (st.swing) {
-    L[0].rotation.x = 0.5; L[1].rotation.x = -0.2;
-    A[0].rotation.x = A[1].rotation.x = 2.9; A[0].rotation.z = -0.25; A[1].rotation.z = 0.25;
+    L[0].rotation.x = 0.6; K[0].rotation.x = -0.9; L[1].rotation.x = -0.25; K[1].rotation.x = -0.5;
+    A[0].rotation.x = A[1].rotation.x = 2.9; A[0].rotation.z = -0.25; A[1].rotation.z = 0.25; E[0].rotation.x = E[1].rotation.x = 0.15;
     H.body.position.y = 0;
   } else if (st.air) {
-    L[0].rotation.x = 1.0; L[1].rotation.x = -0.35;
-    A[0].rotation.x = 2.2; A[1].rotation.x = 2.0; A[0].rotation.z = -0.3; A[1].rotation.z = 0.3;
+    L[0].rotation.x = 1.25; K[0].rotation.x = -1.5; L[1].rotation.x = -0.45; K[1].rotation.x = -0.9;
+    A[0].rotation.x = -0.7; A[1].rotation.x = 2.2; A[0].rotation.z = -0.3; A[1].rotation.z = 0.3; E[0].rotation.x = 0.9; E[1].rotation.x = 0.6;
+    U.rotation.x = -0.12; HD.rotation.x = 0.08;
     H.body.position.y = 0;
   } else {
-    const r = Math.sin(t * 15);
-    L[0].rotation.x = r * 0.9; L[1].rotation.x = -r * 0.9;
-    A[0].rotation.x = -r * 0.75; A[1].rotation.x = r * 0.75; A[0].rotation.z = -0.1; A[1].rotation.z = 0.1;
-    H.body.position.y = Math.abs(r) * 0.07;
+    // Laufzyklus: Knie beugt beim Vorschwingen, Arme angewinkelt gegengleich, Oberkörper leicht nach vorn
+    const r = Math.sin(t * 15), c = Math.cos(t * 15);
+    L[0].rotation.x = r * 0.95 + 0.1; L[1].rotation.x = -r * 0.95 + 0.1;
+    K[0].rotation.x = -(0.25 + 1.25 * Math.max(0, c)); K[1].rotation.x = -(0.25 + 1.25 * Math.max(0, -c));
+    A[0].rotation.x = -r * 0.8; A[1].rotation.x = r * 0.8; A[0].rotation.z = -0.12; A[1].rotation.z = 0.12;
+    E[0].rotation.x = 1.35 - r * 0.25; E[1].rotation.x = 1.35 + r * 0.25;
+    U.rotation.x = -0.2; U.rotation.y = r * 0.1; HD.rotation.x = 0.14;
+    H.body.position.y = Math.abs(r) * 0.06;
   }
   // Vorwärtsrolle statt Ducken: einkugeln und einmal komplett nach vorn drehen
   H.slideK += ((st.slide ? 1 : 0) - H.slideK) * 0.45;
@@ -1330,8 +1368,9 @@ function poseHero(H, t, st) {
   if (st.slide) {
     const r = Math.min(1, Math.max(0, st.roll || 0));
     ang = -Math.PI * 2 * (r * r * (3 - 2 * r));
-    L[0].rotation.x = L[1].rotation.x = 1.9;
-    A[0].rotation.x = A[1].rotation.x = 1.6; A[0].rotation.z = 0.25; A[1].rotation.z = -0.25;
+    L[0].rotation.x = L[1].rotation.x = 2.1; K[0].rotation.x = K[1].rotation.x = -2.2;
+    A[0].rotation.x = A[1].rotation.x = 1.5; E[0].rotation.x = E[1].rotation.x = 1.3; A[0].rotation.z = 0.2; A[1].rotation.z = -0.2;
+    U.rotation.set(-0.55, 0, 0); HD.rotation.x = -0.4;
   }
   const c = 1.15 * sc * k;
   H.body.rotation.x = ang;
