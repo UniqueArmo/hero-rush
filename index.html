@@ -23,6 +23,11 @@
   .pill { background:rgba(0,0,0,.45); border-radius:999px; padding:6px 14px; font-weight:800; font-size:18px; backdrop-filter:blur(6px); display:flex; gap:6px; align-items:center; }
   .pill small { font-size:11px; opacity:.7; font-weight:700; letter-spacing:.06em; }
   .coin { width:16px; height:16px; border-radius:50%; background:radial-gradient(circle at 35% 35%, #fff6b0, var(--gold) 45%, #c98a00); display:inline-block; box-shadow:0 0 6px rgba(255,204,51,.7); }
+  .pubar { display:flex; gap:6px; flex-wrap:wrap; }
+  .pu { display:flex; align-items:center; gap:6px; padding:4px 10px 4px 4px; border-radius:999px; background:rgba(0,0,0,.5); font-weight:800; font-size:13px; }
+  .pu i { width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-style:normal; font-size:11px; font-weight:900; color:#141838; }
+  .hudbtns { display:flex; gap:8px; }
+  #muteBtn { pointer-events:auto; border:0; color:#fff; width:40px; height:40px; border-radius:50%; background:rgba(0,0,0,.45); font-size:16px; font-weight:900; }
   #pauseBtn { pointer-events:auto; border:0; color:#fff; width:40px; height:40px; border-radius:50%; background:rgba(0,0,0,.45); font-size:16px; font-weight:900; }
   #powerBtn { position:fixed; right:18px; bottom:calc(env(safe-area-inset-bottom) + 22px); width:86px; height:86px; border-radius:50%; border:0; z-index:5; padding:0; background:conic-gradient(var(--hc,#19d3c5) calc(var(--e,0)*1%), rgba(255,255,255,.15) 0); box-shadow:0 6px 20px rgba(0,0,0,.4); }
   #powerBtn span { position:absolute; inset:7px; border-radius:50%; background:#141838; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:11px; font-weight:800; letter-spacing:.04em; color:#fff; text-transform:uppercase; line-height:1.15; text-align:center; }
@@ -65,8 +70,9 @@
   <div style="display:flex; flex-direction:column; gap:6px;">
     <div class="pill"><small>PUNKTE</small> <span id="score">0</span></div>
     <div class="pill"><span class="coin"></span> <span id="coins">0</span></div>
+    <div class="pubar" id="pubar"></div>
   </div>
-  <button id="pauseBtn">II</button>
+  <div class="hudbtns"><button id="muteBtn" aria-label="Ton an/aus">♪</button><button id="pauseBtn" aria-label="Pause">II</button></div>
 </div>
 <button id="powerBtn" class="hidden"><span><b>⚡</b><em id="powerName" style="font-style:normal">Kraft</em></span></button>
 <div id="toast"></div>
@@ -78,7 +84,7 @@
   <div class="pill bank"><span class="coin"></span> <span id="bankCoins">0</span> &nbsp;·&nbsp; <small>BEST</small> <span id="bestScore">0</span></div>
   <div class="cards" id="cards"></div>
   <div class="row" style="margin-top:6px;"><button class="btn" id="playBtn">LOS GEHT'S</button></div>
-  <div class="help">Wischen ← → Spur wechseln · ↑ springen · ↓ rutschen<br>Doppeltipp oder Kraft-Button = Superkraft (wenn Leiste voll)<br>Tastatur: Pfeiltasten / WASD · Leertaste = Kraft</div>
+  <div class="help">Wischen ← → Spur wechseln · ↑ springen · ↓ rutschen<br>Doppeltipp oder Kraft-Button = Superkraft (wenn Leiste voll)<br>Power-ups einsammeln: Magnet, x2-Münzen, Sprungschuhe (über Busse springen!)</div>
 </div>
 
 <!-- Pause -->
@@ -127,6 +133,72 @@ let owned = store.get('owned', ['volt']);
 let selected = store.get('selected', 'volt');
 if (!owned.includes(selected)) selected = 'volt';
 
+// ---------- Sound (synthetisch erzeugt, keine Dateien nötig) ----------
+const sfx = (() => {
+  let ac = null, master = null, musicGain = null, musicTimer = null, step = 0;
+  let muted = store.get('muted', false);
+  function init() {
+    if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+    try {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      master = ac.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ac.destination);
+      musicGain = ac.createGain(); musicGain.gain.value = 0.2; musicGain.connect(master);
+    } catch (e) { ac = null; }
+  }
+  function tone(freq, dur, type, vol, slideTo, when, dest) {
+    if (!ac) return;
+    const t = ac.currentTime + (when || 0);
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type || 'square'; o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(vol || 0.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(dest || master); o.start(t); o.stop(t + dur + 0.03);
+  }
+  function noise(dur, vol) {
+    if (!ac) return;
+    const len = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ac.createBufferSource(), g = ac.createGain();
+    src.buffer = buf; g.gain.value = vol || 0.2; src.connect(g); g.connect(master); src.start();
+  }
+  // Kleiner Musik-Loop: Bass, Arpeggio, Kick
+  const bass = [55, 55, 65.41, 49];
+  const arp = [0, 7, 12, 7, 0, 7, 15, 12];
+  function startMusic() {
+    if (!ac || musicTimer) return;
+    musicTimer = setInterval(() => {
+      const b = bass[Math.floor(step / 16) % 4];
+      if (step % 2 === 0) tone(b * 2, 0.2, 'triangle', 0.55, null, 0, musicGain);
+      tone(b * 4 * Math.pow(2, arp[step % 8] / 12), 0.09, 'square', 0.1, null, 0, musicGain);
+      if (step % 4 === 0) tone(130, 0.1, 'sine', 0.7, 45, 0, musicGain);
+      if (step % 4 === 2) tone(4000, 0.03, 'square', 0.04, null, 0, musicGain);
+      step++;
+    }, 130);
+  }
+  function stopMusic() { clearInterval(musicTimer); musicTimer = null; }
+  return {
+    init, startMusic, stopMusic,
+    get muted() { return muted; },
+    toggle() { muted = !muted; store.set('muted', muted); if (master) master.gain.value = muted ? 0 : 0.5; return muted; },
+    coin() { tone(988, 0.05, 'square', 0.12); tone(1319, 0.09, 'square', 0.12, null, 0.045); },
+    jump() { tone(280, 0.16, 'square', 0.12, 650); },
+    slide() { noise(0.16, 0.12); },
+    orb() { tone(520, 0.25, 'sine', 0.3, 1040); },
+    power() { tone(180, 0.5, 'sawtooth', 0.18, 900); tone(360, 0.5, 'square', 0.08, 1500, 0.05); },
+    pickup() { [660, 880, 1175].forEach((f, i) => tone(f, 0.12, 'triangle', 0.25, null, i * 0.07)); },
+    bump() { tone(160, 0.22, 'square', 0.22, 70); },
+    crash() { noise(0.5, 0.35); tone(180, 0.6, 'sawtooth', 0.22, 40); },
+    unlock() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.15, 'triangle', 0.25, null, i * 0.09)); },
+  };
+})();
+
+// ---------- Power-ups ----------
+const POWERUPS = {
+  magnet: { name: 'Magnet', color: '#ff4d6d', time: 10 },
+  double: { name: 'x2 Münzen', color: '#ffcc33', time: 12 },
+  boots:  { name: 'Sprungschuhe', color: '#4dff88', time: 10 },
+};
+
 // ---------- Canvas ----------
 const cv = document.getElementById('game');
 const ctx = cv.getContext('2d');
@@ -157,6 +229,7 @@ function newGame() {
     hero, t: 0, dist: 0, speed: 20, coins: 0, energy: 0,
     p: { lane: 1, x: 0, y: 0, vy: 0, slide: 0, slideQueued: false, onGround: true },
     obs: [], items: [], parts: [], blds: [], rings: [],
+    pu: { magnet: 0, double: 0, boots: 0 },
     spawnAcc: 0, rows: 0,
     power: 0, shield: 0, invuln: 0, stumble: 0, flash: 0,
     villain: 1.0, // 0 = nah, 1 = weg
@@ -211,6 +284,12 @@ function spawnRow(z) {
     const lane = free[Math.floor(Math.random() * free.length)];
     game.items.push({ type: 'orb', lane, z: z + 6, y: 1.2 });
   }
+  // Power-up etwa jede 6. Reihe (nicht ganz am Anfang)
+  if (free.length && game.rows > 6 && game.rows % 6 === 0) {
+    const lane = free[Math.floor(Math.random() * free.length)];
+    const kinds = Object.keys(POWERUPS);
+    game.items.push({ type: 'pu', kind: kinds[Math.floor(Math.random() * kinds.length)], lane, z: z + 3, y: 1.3 });
+  }
 }
 
 // ---------- Eingabe ----------
@@ -226,19 +305,20 @@ function move(dir) {
     if (blocked) { bump(); return; }
     p.lane = target;
   } else if (dir === 'up') {
-    if (p.onGround) { p.vy = JUMP_V; p.onGround = false; p.slide = 0; p.slideQueued = false; }
+    if (p.onGround) { p.vy = game.pu.boots > 0 ? 15.5 : JUMP_V; p.onGround = false; p.slide = 0; p.slideQueued = false; sfx.jump(); }
   } else if (dir === 'down') {
     // Ducken hat eine feste Dauer und lässt sich nicht verlängern oder halten
     if (p.slide > 0 || p.slideQueued) return;
     if (!p.onGround) { p.vy = -24; p.slideQueued = true; } // in der Luft: schnell runter, dann ducken
     else p.slide = SLIDE_TIME;
+    sfx.slide();
   }
 }
 function bump() {
   if (game.invuln > 0 || game.power > 0 && game.hero.power !== 'shield') return;
   if (game.shield > 0) { game.shield = 0; toast('Schild!', game.hero.color); return; }
   if (game.stumble > 0) { die('Zweimal gestolpert – Dr. Krake hat dich!'); return; }
-  game.stumble = 4; game.invuln = 0.6; game.flash = 0.25;
+  game.stumble = 4; game.invuln = 0.6; game.flash = 0.25; sfx.bump();
   toast('Achtung!', '#ff5a5a');
 }
 function activatePower() {
@@ -258,6 +338,7 @@ function activatePower() {
     game.flash = 0.35;
   }
   toast(h.powerName.toUpperCase() + '!', h.color);
+  sfx.power();
 }
 
 let touch = null, lastTap = 0;
@@ -325,6 +406,7 @@ function update(dt) {
   g.invuln = Math.max(0, g.invuln - dt);
   g.flash = Math.max(0, g.flash - dt);
   g.stumble = Math.max(0, g.stumble - dt);
+  for (const k in g.pu) g.pu[k] = Math.max(0, g.pu[k] - dt);
   g.villain += ((g.stumble > 0 ? 0.25 : 1) - g.villain) * Math.min(1, dt * 2.5);
 
   // Spieler
@@ -372,13 +454,32 @@ function update(dt) {
   }
 
   // Items
+  const cy = p.y + 0.9;
   for (const it of g.items) {
-    if (it.lane !== curLane || Math.abs(it.z) > 0.9) continue;
-    const cy = p.y + 0.9;
+    // Magnet zieht Münzen aus allen Spuren zum Helden
+    if (g.pu.magnet > 0 && it.type === 'coin' && it.z < 18 && it.z > -1) {
+      const k = Math.min(1, dt * 9);
+      it.x = (it.x ?? laneX(it.lane)) + (p.x - (it.x ?? laneX(it.lane))) * k;
+      it.y += (cy - it.y) * k;
+    }
+    const ix = it.x ?? laneX(it.lane);
+    if (Math.abs(ix - p.x) > 1.1 || Math.abs(it.z) > 0.9) continue;
     if (Math.abs(it.y - cy) > 1.6) continue;
     it.gone = true;
-    if (it.type === 'coin') { g.coins++; if (g.power <= 0) g.energy = Math.min(100, g.energy + 2); burst(laneX(it.lane), it.y, 1.2, '#ffd84a', 4); }
-    else { g.energy = Math.min(100, g.energy + 34); burst(laneX(it.lane), it.y, 1.2, '#7fe6ff', 12); toast('+ENERGIE', '#7fe6ff'); }
+    if (it.type === 'coin') {
+      g.coins += g.pu.double > 0 ? 2 : 1;
+      if (g.power <= 0) g.energy = Math.min(100, g.energy + 2);
+      burst(ix, it.y, 1.2, '#ffd84a', 4); sfx.coin();
+    } else if (it.type === 'pu') {
+      const pu = POWERUPS[it.kind];
+      g.pu[it.kind] = pu.time;
+      burst(ix, it.y, 1.2, pu.color, 14); sfx.pickup();
+      toast(pu.name.toUpperCase() + '!', pu.color);
+    } else {
+      g.energy = Math.min(100, g.energy + 34);
+      burst(ix, it.y, 1.2, '#7fe6ff', 12); sfx.orb();
+      toast('+ENERGIE', '#7fe6ff');
+    }
   }
 
   for (const r of g.rings) r.t += dt;
@@ -402,6 +503,7 @@ function updateParts(dt) {
 function die(msg) {
   const g = game;
   g.dead = true; g.flash = 0.4;
+  sfx.crash(); sfx.stopMusic();
   burst(g.p.x, 1, 0.5, g.hero.color, 24);
   const score = currentScore();
   bank += g.coins; store.set('bank', bank);
@@ -529,9 +631,10 @@ function drawObstacle(o) {
 }
 
 function drawItem(it) {
-  const p = proj(laneX(it.lane), it.y, it.z);
+  const p = proj(it.x ?? laneX(it.lane), it.y, it.z);
   if (!p) return;
   const r = p.s * 0.36;
+  if (it.type === 'pu') { drawPowerUp(it, p, r); return; }
   if (it.type === 'coin') {
     const sx = Math.abs(Math.cos(game.t * 4 + it.z * 0.3));
     ctx.fillStyle = '#c98a00';
@@ -544,6 +647,34 @@ function drawItem(it) {
     gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.35, '#7fe6ff'); gr.addColorStop(1, 'rgba(60,140,255,0)');
     ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y, r * 1.8 * pulse, 0, 7); ctx.fill();
   }
+}
+
+function drawPowerUp(it, p, r) {
+  const pu = POWERUPS[it.kind];
+  const bob = Math.sin(game.t * 4 + it.z) * r * 0.25;
+  const x = p.x, y = p.y + bob, R = r * 1.5;
+  const gr = ctx.createRadialGradient(x, y, 0, x, y, R * 1.6);
+  gr.addColorStop(0, pu.color); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, R * 1.6, 0, 7); ctx.fill();
+  ctx.fillStyle = '#141838'; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill();
+  ctx.strokeStyle = pu.color; ctx.lineWidth = Math.max(1.5, R * 0.16); ctx.stroke();
+  drawPuIcon(ctx, it.kind, x, y, R * 0.55, pu.color);
+}
+function drawPuIcon(c, kind, x, y, s, col) {
+  c.save(); c.translate(x, y); c.fillStyle = col; c.strokeStyle = col; c.lineCap = 'round';
+  if (kind === 'magnet') {
+    c.lineWidth = s * 0.45;
+    c.beginPath(); c.arc(0, -s * 0.1, s * 0.6, Math.PI, 0, true); c.stroke();
+    c.beginPath(); c.moveTo(-s * 0.6, -s * 0.1); c.lineTo(-s * 0.6, -s * 0.7); c.moveTo(s * 0.6, -s * 0.1); c.lineTo(s * 0.6, -s * 0.7); c.stroke();
+    c.fillStyle = '#ffffff'; c.fillRect(-s * 0.83, -s * 0.95, s * 0.46, s * 0.3); c.fillRect(s * 0.37, -s * 0.95, s * 0.46, s * 0.3);
+  } else if (kind === 'double') {
+    c.font = `900 ${Math.max(6, s * 1.3)}px -apple-system, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('x2', 0, s * 0.05);
+  } else {
+    c.beginPath(); c.moveTo(0, -s); c.lineTo(s * 0.8, -s * 0.05); c.lineTo(s * 0.3, -s * 0.05); c.lineTo(s * 0.3, s * 0.9);
+    c.lineTo(-s * 0.3, s * 0.9); c.lineTo(-s * 0.3, -s * 0.05); c.lineTo(-s * 0.8, -s * 0.05); c.closePath(); c.fill();
+  }
+  c.restore();
 }
 
 // ---------- Helden zeichnen (Rückansicht) ----------
@@ -728,6 +859,12 @@ function updateHUD() {
   pb.style.setProperty('--hc', game.hero.color);
   pb.classList.toggle('ready', game.energy >= 100 && game.power <= 0);
   $('powerName').textContent = game.power > 0 ? game.power.toFixed(1) + 's' : game.hero.powerName;
+  const active = Object.keys(POWERUPS).filter(k => game.pu[k] > 0);
+  const sig = active.map(k => k + Math.ceil(game.pu[k])).join();
+  if (sig !== updateHUD.sig) {
+    updateHUD.sig = sig;
+    $('pubar').innerHTML = active.map(k => `<div class="pu"><i style="background:${POWERUPS[k].color}">${k === 'double' ? 'x2' : k === 'magnet' ? 'M' : '↑'}</i>${Math.ceil(game.pu[k])}s</div>`).join('');
+  }
 }
 
 function buildCards() {
@@ -751,7 +888,7 @@ function buildCards() {
       ev.stopPropagation();
       if (!has) {
         if (bank < h.cost) return;
-        bank -= h.cost; owned.push(h.id); store.set('bank', bank); store.set('owned', owned);
+        bank -= h.cost; owned.push(h.id); store.set('bank', bank); store.set('owned', owned); sfx.init(); sfx.unlock();
       }
       selected = h.id; store.set('selected', selected); buildCards();
     });
@@ -760,15 +897,18 @@ function buildCards() {
   }
 }
 
-function startGame() { newGame(); state = 'play'; showScreen(null); updateHUD(); }
+function startGame() { sfx.init(); sfx.stopMusic(); sfx.startMusic(); newGame(); state = 'play'; showScreen(null); updateHUD(); }
 function togglePause() {
-  if (state === 'play' && !game.dead) { state = 'pause'; showScreen('pause'); }
-  else if (state === 'pause') { state = 'play'; showScreen(null); }
+  if (state === 'play' && !game.dead) { state = 'pause'; showScreen('pause'); sfx.stopMusic(); }
+  else if (state === 'pause') { state = 'play'; showScreen(null); sfx.init(); sfx.startMusic(); }
 }
+function updateMuteBtn() { $('muteBtn').textContent = sfx.muted ? '×' : '♪'; $('muteBtn').style.opacity = sfx.muted ? 0.6 : 1; }
+$('muteBtn').onclick = () => { sfx.init(); sfx.toggle(); updateMuteBtn(); };
+updateMuteBtn();
 $('playBtn').onclick = startGame;
 $('againBtn').onclick = startGame;
-$('heroesBtn').onclick = () => { state = 'menu'; game = null; buildCards(); showScreen('menu'); };
-$('quitBtn').onclick = () => { state = 'menu'; game = null; buildCards(); showScreen('menu'); };
+$('heroesBtn').onclick = () => { sfx.stopMusic(); state = 'menu'; game = null; buildCards(); showScreen('menu'); };
+$('quitBtn').onclick = () => { sfx.stopMusic(); state = 'menu'; game = null; buildCards(); showScreen('menu'); };
 $('resumeBtn').onclick = togglePause;
 $('pauseBtn').onclick = togglePause;
 $('powerBtn').addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); activatePower(); }, { passive: false });
