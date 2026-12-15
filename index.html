@@ -36,6 +36,24 @@
   #powerBtn.ready { animation:pulse 1s infinite; }
   @keyframes pulse { 50% { transform:scale(1.08); box-shadow:0 0 30px var(--hc,#19d3c5); } }
   #vig { position:fixed; inset:0; pointer-events:none; background:radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(5,4,20,.5) 100%); }
+  .menurow { display:flex; gap:10px; margin-bottom:16px; }
+  .tile { background:var(--panel); border:0; border-radius:16px; color:#fff; padding:10px 14px; font:inherit; font-weight:900; font-size:13px; min-width:132px; display:flex; flex-direction:column; align-items:center; gap:2px; letter-spacing:.04em; }
+  .tile small { opacity:.65; font-size:11px; font-weight:700; letter-spacing:0; }
+  .linkbtn { background:none; border:0; color:#fff; opacity:.7; font:inherit; font-size:12px; font-weight:700; padding:10px; text-decoration:underline; }
+  .sheet { width:min(440px, 100%); max-height:86vh; overflow-y:auto; touch-action:pan-y; background:#12153a; border-radius:24px; padding:16px; box-shadow:0 20px 60px rgba(0,0,0,.5); }
+  .sheethead { display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+  .sheethead h3 { margin:0; flex:1; font-size:24px; font-style:italic; font-weight:900; }
+  .mrow { display:flex; align-items:center; gap:12px; padding:12px; border-radius:14px; background:rgba(255,255,255,.06); margin-bottom:10px; text-align:left; }
+  .mrow.done { opacity:.55; }
+  .mrow > div { flex:1; }
+  .mrow b { font-size:15px; }
+  .mrow small { display:block; opacity:.65; font-size:12px; margin-top:2px; }
+  .bar { height:8px; border-radius:4px; background:rgba(255,255,255,.12); overflow:hidden; margin-top:8px; }
+  .bar i { display:block; height:100%; background:var(--gold); border-radius:4px; }
+  .rw { font-weight:900; display:flex; gap:5px; align-items:center; white-space:nowrap; }
+  .pips { display:flex; gap:4px; margin-top:8px; }
+  .pips i { width:22px; height:7px; border-radius:4px; background:rgba(255,255,255,.14); }
+  .pips i.on { background:var(--gold); }
   .hidden { display:none !important; }
   .herochip { display:flex; align-items:center; gap:12px; border:2px solid var(--hc,#19d3c5); background:var(--panel); color:#fff; border-radius:20px; padding:8px 16px 8px 8px; margin:6px 0 18px; box-shadow:0 10px 30px -10px var(--hc,#19d3c5); font:inherit; }
   .herochip img { width:72px; height:60px; object-fit:contain; }
@@ -92,7 +110,7 @@
 
 <div class="hud hidden" id="hud">
   <div style="display:flex; flex-direction:column; gap:6px;">
-    <div class="pill"><small>PUNKTE</small> <span id="score">0</span></div>
+    <div class="pill"><small>PUNKTE</small> <span id="score">0</span> <small id="mult"></small></div>
     <div class="pill"><span class="coin"></span> <span id="coins">0</span></div>
     <div class="pubar" id="pubar"></div>
   </div>
@@ -107,8 +125,22 @@
   <div class="tag">Renn, weich aus, entfessle deine Kraft!</div>
   <div class="pill bank"><span class="coin"></span> <span id="bankCoins">0</span> &nbsp;·&nbsp; <small>BEST</small> <span id="bestScore">0</span></div>
   <button class="herochip" id="heroChip"><img id="chipImg" alt=""><span><small>DEIN HELD</small><b id="chipName"></b></span><em>WECHSELN ›</em></button>
-  <div class="row" style="margin-top:6px;"><button class="btn" id="playBtn">LOS GEHT'S</button></div>
-  <div class="help">Wischen ← → Spur wechseln · ↑ springen · ↓ rutschen<br>Doppeltipp oder Kraft-Button = Superkraft (wenn Leiste voll)<br>Power-ups einsammeln: Magnet, x2-Münzen, Sprungschuhe, Jetpack · Rampen führen aufs Busdach</div>
+  <div class="menurow">
+    <button class="tile" id="missionsBtn"><b>MISSIONEN</b><small id="missionsInfo"></small></button>
+    <button class="tile" id="upgradesBtn"><b>UPGRADES</b><small id="upgradesInfo"></small></button>
+  </div>
+  <div class="row"><button class="btn" id="playBtn">LOS GEHT'S</button></div>
+  <div class="help">Wischen ← → Spur · ↑ springen · ↓ rollen<br>Doppeltipp oder Kraft-Button = Superkraft</div>
+  <button class="linkbtn gfxBtn"></button>
+</div>
+
+<!-- Missionen / Upgrades -->
+<div class="screen hidden" id="panel">
+  <div class="sheet">
+    <div class="sheethead"><h3 id="panelTitle"></h3><div class="pill"><span class="coin"></span> <span id="panelCoins">0</span></div><button class="iconbtn" id="panelClose" aria-label="Schließen">×</button></div>
+    <div id="panelSub" class="help" style="margin:0 0 12px; text-align:left; max-width:none;"></div>
+    <div id="panelBody"></div>
+  </div>
 </div>
 
 <!-- Showroom -->
@@ -127,6 +159,7 @@
 <div class="screen hidden" id="pause">
   <div class="logo" style="font-size:48px">PAUSE</div>
   <div class="row" style="margin-top:20px;"><button class="btn" id="resumeBtn">WEITER</button><button class="btn alt" id="quitBtn">MENÜ</button></div>
+  <button class="linkbtn gfxBtn" style="margin-top:14px;"></button>
 </div>
 
 <!-- Game over -->
@@ -139,6 +172,7 @@
     <div class="stat"><b id="overDist">0 m</b><small>Strecke</small></div>
     <div class="stat"><b id="overBest">0</b><small>Rekord</small></div>
   </div>
+  <button class="btn hidden" id="reviveBtn" style="margin-bottom:14px;"></button>
   <div class="row"><button class="btn" id="againBtn">NOCHMAL</button><button class="btn alt" id="heroesBtn">HELDEN</button></div>
 </div>
 
@@ -173,6 +207,68 @@ owned = owned.filter(id => HEROES.some(h => h.id === id));
 if (!owned.includes('volt')) owned.unshift('volt');
 let selected = store.get('selected', 'volt');
 if (!owned.includes(selected)) selected = 'volt';
+
+// ---------- Missionen, Upgrades, Multiplikator ----------
+const MISSION_POOL = [
+  { type: 'coins', targets: [150, 300, 500], text: n => `Sammle ${n} Münzen`, add: true },
+  { type: 'dist', targets: [500, 1000, 2000], text: n => `Laufe ${n} m in einem Lauf` },
+  { type: 'roofs', targets: [3, 6], text: n => `Lauf ${n}-mal über ein Busdach`, add: true },
+  { type: 'powers', targets: [3, 6], text: n => `Nutze ${n}-mal deine Superkraft`, add: true },
+  { type: 'pickups', targets: [4, 8], text: n => `Sammle ${n} Power-ups`, add: true },
+  { type: 'rolls', targets: [15, 30], text: n => `Mache ${n} Vorwärtsrollen`, add: true },
+  { type: 'jumps', targets: [30, 60], text: n => `Springe ${n}-mal`, add: true },
+  { type: 'combo', targets: [20, 40], text: n => `Erreiche eine Münz-Kombo von ${n}` },
+  { type: 'clean', targets: [600, 1200], text: n => `Laufe ${n} m ohne zu stolpern` },
+  { type: 'score', targets: [1500, 4000, 8000], text: n => `Erreiche ${n} Punkte in einem Lauf` },
+];
+let mdone = storedNum('mdone');
+let missions = store.get('missions', []);
+if (!Array.isArray(missions)) missions = [];
+missions = missions.filter(m => m && MISSION_POOL.some(q => q.type === m.type) && Number.isFinite(m.target) && Number.isFinite(m.progress) && Number.isFinite(m.reward)).slice(0, 3);
+function newMission() {
+  const free = MISSION_POOL.filter(q => !missions.some(m => m.type === q.type));
+  const q = free[Math.floor(Math.random() * free.length)];
+  const tier = Math.floor(Math.random() * Math.min(q.targets.length, 1 + Math.floor(mdone / 4)));
+  return { type: q.type, target: q.targets[tier], progress: 0, reward: [80, 150, 250][tier], done: false };
+}
+function refreshMissions() {
+  missions = missions.filter(m => !m.done);
+  while (missions.length < 3) missions.push(newMission());
+  store.set('missions', missions);
+}
+refreshMissions();
+const missionText = m => MISSION_POOL.find(q => q.type === m.type).text(m.target);
+const scoreMult = () => 1 + Math.min(9, Math.floor(mdone / 2));
+function mEvent(type, val) {
+  for (const m of missions) {
+    if (m.done || m.type !== type) continue;
+    const add = MISSION_POOL.find(q => q.type === type).add;
+    const np = Math.min(m.target, Math.floor(add ? m.progress + val : Math.max(m.progress, val)));
+    if (np === m.progress) continue;
+    m.progress = np;
+    if (np >= m.target) {
+      m.done = true; mdone++; store.set('mdone', mdone);
+      bank += m.reward; store.set('bank', bank); store.set('missions', missions);
+      toast(`MISSION GESCHAFFT  +${m.reward}`, '#ffd84a'); sfx.unlock();
+    }
+  }
+}
+const UPGRADES = [
+  { id: 'power', name: 'Kraft-Dauer', desc: 'Deine Superkraft hält länger', step: 0.12 },
+  { id: 'energy', name: 'Energie-Speicher', desc: 'Die Superkraft lädt schneller auf', step: 0.15 },
+  { id: 'pickup', name: 'Power-up-Dauer', desc: 'Magnet, x2, Sprungschuhe und Jetpack halten länger', step: 0.12 },
+];
+const UPG_COST = [150, 300, 600, 1000, 1500];
+let upg = store.get('upg', {});
+if (!upg || typeof upg !== 'object' || Array.isArray(upg)) upg = {};
+const upgLvl = id => { const v = Number(upg[id]); return Number.isFinite(v) ? Math.max(0, Math.min(5, Math.floor(v))) : 0; };
+const upgMul = id => 1 + upgLvl(id) * UPGRADES.find(u => u.id === id).step;
+
+// ---------- Grafik-Qualität ----------
+const GFX_LABEL = { auto: 'Auto', 2: 'Hoch', 1: 'Mittel', 0: 'Niedrig' };
+let gfxMode = String(store.get('gfx', 'auto')); if (!(gfxMode in GFX_LABEL)) gfxMode = 'auto';
+let gfxAuto = store.get('gfxAuto', 2); if (![0, 1, 2].includes(gfxAuto)) gfxAuto = 2;
+const gfxLevel = () => gfxMode === 'auto' ? gfxAuto : Number(gfxMode);
 
 // ---------- Sound (synthetisch erzeugt, keine Dateien nötig) ----------
 const sfx = (() => {
@@ -270,7 +366,7 @@ function newGame() {
     p: { lane: 1, x: 0, y: 0, vy: 0, slide: 0, slideQueued: false, onGround: true },
     obs: [], items: [], parts: [], blds: [], rings: [],
     pu: { magnet: 0, double: 0, boots: 0, jet: 0 },
-    spawnAcc: 0, rows: 0, nextGap: 24, combo: 0, comboT: 0, bonus: 0, lastFree: [0, 1, 2], shake: 0,
+    spawnAcc: 0, rows: 0, nextGap: 24, combo: 0, comboT: 0, bonus: 0, mult: scoreMult(), revives: 0, bankedCoins: 0, banked: false, cleanFrom: 0, onRoof: false, lastFree: [0, 1, 2], shake: 0,
     power: 0, shield: 0, invuln: 0, stumble: 0, flash: 0,
     villain: 1.0, // 0 = nah, 1 = weg
     dead: false, deadT: 0
@@ -364,37 +460,40 @@ function move(dir) {
     if (blocked) { bump(); return; }
     p.lane = target;
   } else if (dir === 'up') {
-    if (p.onGround) { p.vy = game.pu.boots > 0 ? 15.5 : JUMP_V; p.onGround = false; p.slide = 0; p.slideQueued = false; sfx.jump(); }
+    if (p.onGround) { p.vy = game.pu.boots > 0 ? 15.5 : JUMP_V; p.onGround = false; p.slide = 0; p.slideQueued = false; sfx.jump(); mEvent('jumps', 1); }
   } else if (dir === 'down') {
     // Ducken hat eine feste Dauer und lässt sich nicht verlängern oder halten
     if (p.slide > 0 || p.slideQueued) return;
     if (!p.onGround) { p.vy = -24; p.slideQueued = true; } // in der Luft: schnell runter, dann ducken
     else p.slide = SLIDE_TIME;
-    sfx.slide();
+    sfx.slide(); mEvent('rolls', 1);
   }
 }
 function bump() {
   if (game.invuln > 0 || game.power > 0 && game.hero.power !== 'shield') return;
   if (game.shield > 0) { game.shield = 0; game.power = 0; game.invuln = 0.6; toast('Schild gebrochen!', game.hero.color); return; }
   if (game.stumble > 0) { die('Zweimal gestolpert – Dr. Krake hat dich!'); return; }
-  game.stumble = 4; game.invuln = 0.6; game.flash = 0.25; game.shake = 0.35; sfx.bump();
+  game.stumble = 4; game.invuln = 0.6; game.flash = 0.25; game.shake = 0.35; game.cleanFrom = game.dist; sfx.bump();
   toast('Achtung!', '#ff5a5a');
 }
 function activatePower() {
   if (state !== 'play' || game.dead || game.energy < 100 || game.power > 0) return;
   game.energy = 0;
   const h = game.hero;
-  if (h.power === 'dash') { game.power = 3; }
-  if (h.power === 'shield') { game.power = 8; game.shield = 8; }
+  const pm = upgMul('power');
+  mEvent('powers', 1);
+  if (h.power === 'dash') { game.power = 3 * pm; }
+  if (h.power === 'shield') { game.power = 8 * pm; game.shield = 8 * pm; }
   if (h.power === 'swing') {
-    game.power = 4;
-    for (let k = 0; k < 14; k++) game.items.push({ type: 'coin', lane: game.p.lane, z: 8 + k * 3, y: 4.6 });
+    game.power = 4 * pm;
+    for (let k = 0; k < Math.round(14 * pm); k++) game.items.push({ type: 'coin', lane: game.p.lane, z: 8 + k * 3, y: 4.6 });
   }
   if (h.power === 'quake') {
     game.power = 0.8; game.invuln = 0.8;
     game.rings.push({ t: 0 });
     game.obs.forEach(o => { if (o.z < 90) { burst(laneX(o.lane), 1, Math.max(o.z, 1), '#9cc8ff', 14); o.gone = true; } });
     game.flash = 0.35;
+    game.energy = upgLvl('power') * 8; // Upgrade: Teil der Energie bleibt erhalten
   }
   toast(h.powerName.toUpperCase() + '!', h.color);
   sfx.power();
@@ -500,6 +599,9 @@ function update(dt) {
     } else p.y = floor;
   }
   p.slide = Math.max(0, p.slide - dt);
+  const onRoof = p.onGround && p.y > 2.9;
+  if (onRoof && !g.onRoof) mEvent('roofs', 1);
+  g.onRoof = onRoof;
 
   // Welt bewegen
   for (const o of g.obs) o.z -= d;
@@ -553,18 +655,19 @@ function update(dt) {
     it.gone = true;
     if (it.type === 'coin') {
       g.coins += g.pu.double > 0 ? 2 : 1;
-      if (g.power <= 0) g.energy = Math.min(100, g.energy + 2);
+      if (g.power <= 0) g.energy = Math.min(100, g.energy + 2 * upgMul('energy'));
+      mEvent('coins', g.pu.double > 0 ? 2 : 1);
       burst(ix, it.y, 1.2, '#ffd84a', 4);
-      g.combo++; g.comboT = 1.6; sfx.coin(g.combo);
+      g.combo++; g.comboT = 1.6; sfx.coin(g.combo); mEvent('combo', g.combo);
       if (g.combo % 10 === 0) { g.bonus += g.combo * 5; toast(`KOMBO x${g.combo}  +${g.combo * 5}`, '#ffd84a'); }
     } else if (it.type === 'pu') {
       const pu = POWERUPS[it.kind];
-      g.pu[it.kind] = pu.time;
-      if (it.kind === 'jet') for (let k = 0; k < 26; k++) g.items.push({ type: 'coin', lane: 1 + Math.round(Math.sin(k / 4)), z: 14 + k * 4.5, y: 6.1 });
+      g.pu[it.kind] = pu.time * upgMul('pickup'); mEvent('pickups', 1);
+      if (it.kind === 'jet') for (let k = 0; k < Math.round(26 * upgMul('pickup')); k++) g.items.push({ type: 'coin', lane: 1 + Math.round(Math.sin(k / 4)), z: 14 + k * 4.5, y: 6.1 });
       burst(ix, it.y, 1.2, pu.color, 14); sfx.pickup();
       toast(pu.name.toUpperCase() + '!', pu.color);
     } else {
-      g.energy = Math.min(100, g.energy + 34);
+      g.energy = Math.min(100, g.energy + 34 * upgMul('energy'));
       burst(ix, it.y, 1.2, '#7fe6ff', 12); sfx.orb();
       toast('+ENERGIE', '#7fe6ff');
     }
@@ -593,7 +696,8 @@ function bankRun() { // Münzen und Rekord genau einmal gutschreiben
   if (!g || g.banked) return false;
   g.banked = true;
   const score = currentScore();
-  bank += g.coins; store.set('bank', bank);
+  bank += g.coins - (g.bankedCoins || 0); g.bankedCoins = g.coins; store.set('bank', bank);
+  store.set('missions', missions);
   const isBest = score > best; if (isBest) { best = score; store.set('best', best); }
   return isBest;
 }
@@ -613,10 +717,27 @@ function die(msg) {
     $('overDist').textContent = Math.floor(g.dist) + ' m';
     $('overBest').textContent = best.toLocaleString('de-DE');
     $('newBest').classList.toggle('hidden', !isBest);
+    const cost = reviveCost();
+    $('reviveBtn').classList.toggle('hidden', bank < cost);
+    $('reviveBtn').textContent = `WEITERLAUFEN · ${cost} Münzen`;
     showScreen('over');
   }, 1100);
 }
-function currentScore() { return Math.floor(game.dist * 1.0) + game.coins * 10 + (game.bonus || 0); }
+const reviveCost = () => 150 * 2 ** (game ? game.revives : 0);
+function revive() {
+  const g = game;
+  if (!g || !g.dead || state !== 'over') return;
+  const cost = reviveCost();
+  if (bank < cost) return;
+  bank -= cost; store.set('bank', bank);
+  g.revives++; g.dead = false; g.deadT = 0; g.banked = false; g.stumble = 0; g.villain = 1; g.flash = 0.3;
+  for (const o of g.obs) if (o.z < 45) o.gone = true;
+  g.p.y = 0; g.p.vy = 0; g.p.onGround = true; g.p.slide = 0; g.p.slideQueued = false;
+  g.invuln = 2.5; g.cleanFrom = g.dist;
+  state = 'play'; showScreen(null); sfx.init(); sfx.startMusic();
+  toast("WEITER GEHT'S!", g.hero.color);
+}
+function currentScore() { return Math.floor(game.dist) * (game.mult || 1) + game.coins * 10 + (game.bonus || 0); }
 
 function drawPuIcon(c, kind, x, y, s, col) {
   c.save(); c.translate(x, y); c.fillStyle = col; c.strokeStyle = col; c.lineCap = 'round';
@@ -1253,8 +1374,17 @@ function syncList(list, make, place, t) {
   }
 }
 
+function applyGfx() {
+  const q = gfxLevel();
+  keyLight.castShadow = q >= 1;
+  trees.forEach(tr => { tr.visible = q >= 1; });
+  gantries.forEach(g => { g.visible = q >= 1; });
+  farBeams.forEach(b => { b.visible = q >= 2; });
+  resize3d();
+  document.querySelectorAll('.gfxBtn').forEach(b => { b.textContent = 'Grafik: ' + GFX_LABEL[gfxMode] + (gfxMode === 'auto' ? ` (${GFX_LABEL[gfxAuto]})` : ''); });
+}
 function resize3d() {
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, [1, 1.35, 1.75][gfxLevel()]));
   renderer.setSize(W, H, false);
   camera.aspect = W / H;
   camera.userData.baseFov = THREE.MathUtils.clamp(2 * Math.atan(0.38 / camera.aspect) * 180 / Math.PI, 50, 80);
@@ -1507,7 +1637,7 @@ function toast(txt, col) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.style.opacity = 0, 700);
 }
 function showScreen(id) {
-  for (const s of ['menu', 'pause', 'over', 'show']) $(s).classList.toggle('hidden', s !== id);
+  for (const s of ['menu', 'pause', 'over', 'show', 'panel']) $(s).classList.toggle('hidden', s !== id);
   const playing = id === null;
   $('hud').classList.toggle('hidden', !playing && state !== 'pause');
   $('powerBtn').classList.toggle('hidden', !playing);
@@ -1520,6 +1650,8 @@ function updateHUD() {
   pb.style.setProperty('--e', e);
   pb.style.setProperty('--hc', game.hero.color);
   pb.classList.toggle('ready', game.energy >= 100 && game.power <= 0);
+  $('mult').textContent = game.mult > 1 ? '×' + game.mult : '';
+  mEvent('dist', game.dist); mEvent('clean', game.dist - game.cleanFrom); mEvent('score', currentScore());
   $('powerName').textContent = game.power > 0 ? game.power.toFixed(1) + 's' : game.hero.powerName;
   const active = Object.keys(POWERUPS).filter(k => game.pu[k] > 0);
   const cmb = game.combo >= 5 ? game.combo : 0;
@@ -1537,7 +1669,52 @@ function buildCards() {
   $('heroChip').style.setProperty('--hc', h.color);
   $('chipImg').src = portraits[h.id] || '';
   $('chipName').textContent = h.name;
+  refreshMissions();
+  $('missionsInfo').textContent = `3 aktiv · Punkte ×${scoreMult()}`;
+  $('upgradesInfo').textContent = `Stufe ${UPGRADES.reduce((a, u) => a + upgLvl(u.id), 0)} / ${UPGRADES.length * 5}`;
 }
+const coinHtml = '<span class="coin"></span>';
+let panelKind = '';
+function renderPanel() {
+  $('panelCoins').textContent = bank.toLocaleString('de-DE');
+  if (panelKind === 'missions') {
+    $('panelTitle').textContent = 'Missionen';
+    const left = 2 - (mdone % 2);
+    $('panelSub').textContent = `Punkte-Multiplikator ×${scoreMult()} · ${mdone} geschafft` + (scoreMult() < 10 ? ` · noch ${left} bis ×${scoreMult() + 1}` : '');
+    $('panelBody').innerHTML = missions.map(m => `<div class="mrow${m.done ? ' done' : ''}"><div><b>${missionText(m)}</b>
+      <div class="bar"><i style="width:${Math.round(100 * m.progress / m.target)}%"></i></div>
+      <small>${m.done ? 'Geschafft' : `${m.progress.toLocaleString('de-DE')} / ${m.target.toLocaleString('de-DE')}`}</small></div>
+      <div class="rw">${coinHtml}+${m.reward}</div></div>`).join('');
+  } else {
+    $('panelTitle').textContent = 'Upgrades';
+    $('panelSub').textContent = 'Dauerhafte Verbesserungen für alle Helden.';
+    $('panelBody').innerHTML = UPGRADES.map(u => {
+      const l = upgLvl(u.id), cost = UPG_COST[l];
+      return `<div class="mrow"><div><b>${u.name}</b><small>${u.desc} (+${Math.round(u.step * 100)} % je Stufe)</small>
+        <div class="pips">${[0, 1, 2, 3, 4].map(i => `<i class="${i < l ? 'on' : ''}"></i>`).join('')}</div></div>
+        ${l >= 5 ? '<div class="rw">MAX</div>' : `<button class="btn small" data-upg="${u.id}" ${bank >= cost ? '' : 'disabled'}>${coinHtml} ${cost}</button>`}</div>`;
+    }).join('');
+  }
+}
+function openPanel(kind) { panelKind = kind; renderPanel(); state = 'panel'; showScreen('panel'); }
+$('missionsBtn').onclick = () => openPanel('missions');
+$('upgradesBtn').onclick = () => openPanel('upgrades');
+$('panelClose').onclick = () => { state = 'menu'; buildCards(); showScreen('menu'); };
+$('panelBody').addEventListener('click', e => {
+  const b = e.target.closest('[data-upg]');
+  if (!b) return;
+  const id = b.dataset.upg, l = upgLvl(id), cost = UPG_COST[l];
+  if (l >= 5 || bank < cost) return;
+  bank -= cost; upg[id] = l + 1; store.set('bank', bank); store.set('upg', upg);
+  sfx.init(); sfx.unlock(); renderPanel();
+});
+$('reviveBtn').onclick = revive;
+document.querySelectorAll('.gfxBtn').forEach(b => b.addEventListener('click', () => {
+  const order = ['auto', '2', '1', '0'];
+  gfxMode = order[(order.indexOf(gfxMode) + 1) % order.length];
+  if (gfxMode === 'auto') { gfxAuto = 2; store.set('gfxAuto', 2); }
+  store.set('gfx', gfxMode); applyGfx();
+}));
 function updateShowUI() {
   const h = HEROES[showIdx], has = owned.includes(h.id), sel = selected === h.id;
   $('show').style.setProperty('--hc', h.color);
@@ -1598,9 +1775,15 @@ document.addEventListener('click', e => { const b = e.target.closest && e.target
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') togglePause(); });
 
 // ---------- Loop ----------
-let last = performance.now();
+let last = performance.now(), slowT = 0;
 function loop(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const rawDt = (now - last) / 1000;
+  const dt = Math.min(0.05, rawDt); last = now;
+  // Auto-Grafik: bei dauerhaft unter ~27 Bildern/s eine Stufe herunterschalten
+  if (state === 'play' && game && !game.dead && gfxMode === 'auto' && gfxAuto > 0 && rawDt < 0.5) {
+    slowT = rawDt > 1 / 27 ? slowT + rawDt : Math.max(0, slowT - rawDt * 2);
+    if (slowT > 2) { slowT = 0; gfxAuto--; store.set('gfxAuto', gfxAuto); applyGfx(); toast('GRAFIK ANGEPASST', '#ffffff'); }
+  }
   if (state === 'play' && game) {
     // feste Teilschritte: Kollisionen sind unabhängig von der Bildrate
     let left = dt;
@@ -1613,6 +1796,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 resize();
+applyGfx();
 makePortraits();
 buildCards();
 showScreen('menu');

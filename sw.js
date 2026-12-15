@@ -1,5 +1,5 @@
 // Hero Rush – Offline-Cache. Bei Updates VERSION hochzählen.
-const VERSION = 'hero-rush-v11';
+const VERSION = 'hero-rush-v12';
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './three.module.min.js'];
 
 self.addEventListener('install', e => {
