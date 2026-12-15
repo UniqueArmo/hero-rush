@@ -217,7 +217,7 @@ const sfx = (() => {
     init, startMusic, stopMusic,
     get muted() { return muted; },
     toggle() { muted = !muted; store.set('muted', muted); if (master) master.gain.value = muted ? 0 : 0.5; return muted; },
-    coin() { tone(988, 0.05, 'square', 0.12); tone(1319, 0.09, 'square', 0.12, null, 0.045); },
+    coin(n = 0) { const k = 1 + Math.min(n, 24) * 0.02; tone(988 * k, 0.05, 'square', 0.12); tone(1319 * k, 0.09, 'square', 0.12, null, 0.045); },
     jump() { tone(280, 0.16, 'square', 0.12, 650); },
     slide() { noise(0.16, 0.12); },
     orb() { tone(520, 0.25, 'sine', 0.3, 1040); },
@@ -266,7 +266,7 @@ function newGame() {
     p: { lane: 1, x: 0, y: 0, vy: 0, slide: 0, slideQueued: false, onGround: true },
     obs: [], items: [], parts: [], blds: [], rings: [],
     pu: { magnet: 0, double: 0, boots: 0, jet: 0 },
-    spawnAcc: 0, rows: 0, nextGap: 24, lastFree: [0, 1, 2], shake: 0,
+    spawnAcc: 0, rows: 0, nextGap: 24, combo: 0, comboT: 0, bonus: 0, lastFree: [0, 1, 2], shake: 0,
     power: 0, shield: 0, invuln: 0, stumble: 0, flash: 0,
     villain: 1.0, // 0 = nah, 1 = weg
     dead: false, deadT: 0
@@ -461,6 +461,7 @@ function update(dt) {
   g.invuln = Math.max(0, g.invuln - dt);
   g.flash = Math.max(0, g.flash - dt);
   g.stumble = Math.max(0, g.stumble - dt);
+  g.comboT = Math.max(0, g.comboT - dt); if (g.comboT <= 0) g.combo = 0;
   const hadJet = g.pu.jet > 0;
   for (const k in g.pu) g.pu[k] = Math.max(0, g.pu[k] - dt);
   if (hadJet && g.pu.jet <= 0) g.invuln = Math.max(g.invuln, 1.2); // sichere Landung
@@ -545,7 +546,9 @@ function update(dt) {
     if (it.type === 'coin') {
       g.coins += g.pu.double > 0 ? 2 : 1;
       if (g.power <= 0) g.energy = Math.min(100, g.energy + 2);
-      burst(ix, it.y, 1.2, '#ffd84a', 4); sfx.coin();
+      burst(ix, it.y, 1.2, '#ffd84a', 4);
+      g.combo++; g.comboT = 1.6; sfx.coin(g.combo);
+      if (g.combo % 10 === 0) { g.bonus += g.combo * 5; toast(`KOMBO x${g.combo}  +${g.combo * 5}`, '#ffd84a'); }
     } else if (it.type === 'pu') {
       const pu = POWERUPS[it.kind];
       g.pu[it.kind] = pu.time;
@@ -596,7 +599,7 @@ function die(msg) {
     showScreen('over');
   }, 1100);
 }
-function currentScore() { return Math.floor(game.dist * 1.0) + game.coins * 10; }
+function currentScore() { return Math.floor(game.dist * 1.0) + game.coins * 10 + (game.bonus || 0); }
 
 function drawPuIcon(c, kind, x, y, s, col) {
   c.save(); c.translate(x, y); c.fillStyle = col; c.strokeStyle = col; c.lineCap = 'round';
@@ -705,12 +708,10 @@ function glow(color, scale, opacity = 1) {
 }
 
 // --- Himmel, Sonne, Sterne, Skyline ---
-scene.background = canvasTex(4, 512, (c, w, h) => {
-  const g = c.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, '#140e3d'); g.addColorStop(0.18, '#3b1f6b'); g.addColorStop(0.3, '#b8457f');
-  g.addColorStop(0.38, '#ff9a6b'); g.addColorStop(0.44, '#e47f98'); g.addColorStop(1, '#3a2c55');
-  c.fillStyle = g; c.fillRect(0, 0, w, h);
-});
+const skyCanvas = document.createElement('canvas'); skyCanvas.width = 4; skyCanvas.height = 512;
+const skyCtx = skyCanvas.getContext('2d');
+const skyTex = new THREE.CanvasTexture(skyCanvas); skyTex.colorSpace = THREE.SRGBColorSpace;
+scene.background = skyTex;
 {
   const n = 260, pos = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * 500; pos[i * 3 + 1] = 40 + Math.random() * 160; pos[i * 3 + 2] = -260 - Math.random() * 40; }
@@ -721,7 +722,11 @@ const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(14, 48), basic('#ffe9b0'
 sunDisc.position.set(0, 16, -245); scene.add(sunDisc);
 const sunGlow = glow('#ff9a5a', 120, 0.75); sunGlow.material.fog = false; sunGlow.position.set(0, 16, -240); scene.add(sunGlow);
 {
-  const n = 80, im = new THREE.InstancedMesh(G_BOX, basic('#4a2a6e', { fog: false }), n), m4 = new THREE.Matrix4();
+  const skyWin = canvasTex(64, 128, (c, w, h) => {
+    c.fillStyle = '#4a2a6e'; c.fillRect(0, 0, w, h);
+    for (let y = 6; y < h - 4; y += 9) for (let x = 5; x < w - 4; x += 9) if (Math.random() < 0.4) { c.fillStyle = Math.random() < 0.3 ? '#9fd8ff' : '#ffd38a'; c.fillRect(x, y, 4, 5); }
+  });
+  const n = 80, im = new THREE.InstancedMesh(G_BOX, new THREE.MeshBasicMaterial({ map: skyWin, fog: false }), n), m4 = new THREE.Matrix4();
   for (let i = 0; i < n; i++) {
     const w = 6 + Math.random() * 10, x = -200 + i * (400 / n) + Math.random() * 3, h = (Math.abs(x) < 30 ? 6 : 12) + Math.random() * (Math.abs(x) < 30 ? 10 : 40);
     m4.compose(new THREE.Vector3(x, h / 2 - 2, -205 - Math.random() * 20), new THREE.Quaternion(), new THREE.Vector3(w, h, w));
@@ -734,7 +739,7 @@ const moon = new THREE.Mesh(new THREE.CircleGeometry(8, 40), basic('#f1ecff', { 
 const moonGlow = glow('#b9a8ff', 60, 0.5); moonGlow.material.fog = false; moonGlow.position.set(-62, 118, -240); scene.add(moonGlow);
 
 // --- Licht ---
-scene.add(new THREE.HemisphereLight('#ffc4d8', '#3b2463', 1.3));
+const hemi = new THREE.HemisphereLight('#ffc4d8', '#3b2463', 1.3); scene.add(hemi);
 const keyLight = new THREE.DirectionalLight('#ffe0c0', 2.4);
 keyLight.castShadow = true;
 keyLight.shadow.mapSize.set(1024, 1024);
@@ -743,6 +748,54 @@ keyLight.shadow.bias = -0.0008;
 scene.add(keyLight, keyLight.target);
 const rimLight = new THREE.DirectionalLight('#ff9a6b', 1.6);
 rimLight.position.set(4, 8, -60); scene.add(rimLight);
+
+// --- Stadtviertel: Lichtstimmung wechselt mit der Strecke ---
+const ZONE_LEN = 600, ZONE_FADE = 100;
+const THEMES = [
+  { name: 'Abendviertel', sky: ['#140e3d', '#3b1f6b', '#b8457f', '#ff9a6b', '#e47f98', '#3a2c55'], fog: '#e47f98', hemi: '#ffc4d8', key: '#ffe0c0', sun: '#ffe9b0', glow: '#ff9a5a' },
+  { name: 'Neonviertel', sky: ['#03061c', '#0a1640', '#143a7a', '#2a7fc0', '#1d4f8f', '#101a3a'], fog: '#1d4f8f', hemi: '#a8d4ff', key: '#cfe4ff', sun: '#dff4ff', glow: '#3fa8ff' },
+  { name: 'Morgenviertel', sky: ['#1a2a5a', '#4a5aa0', '#f08a5a', '#ffd28a', '#f2a07a', '#4a3550'], fog: '#f2a07a', hemi: '#ffe6c8', key: '#fff0d0', sun: '#fff6d0', glow: '#ffb05a' },
+];
+const SKY_STOPS = [0, 0.18, 0.3, 0.38, 0.44, 1];
+const _ca = new THREE.Color(), _cb = new THREE.Color();
+const mixCol = (a, b, f) => _ca.set(a).lerp(_cb.set(b), f);
+let themeKey = -1, lastZone = 0;
+function applyTheme(dist) {
+  const zi = Math.floor(dist / ZONE_LEN), into = dist - zi * ZONE_LEN;
+  let f = Math.max(0, (into - (ZONE_LEN - ZONE_FADE)) / ZONE_FADE); f = f * f * (3 - 2 * f);
+  const key = zi * 1000 + Math.round(f * 60);
+  if (key === themeKey) return zi;
+  themeKey = key;
+  const A = THEMES[zi % THEMES.length], B = THEMES[(zi + 1) % THEMES.length];
+  const g = skyCtx.createLinearGradient(0, 0, 0, 512);
+  SKY_STOPS.forEach((st, i) => g.addColorStop(st, '#' + mixCol(A.sky[i], B.sky[i], f).getHexString()));
+  skyCtx.fillStyle = g; skyCtx.fillRect(0, 0, 4, 512); skyTex.needsUpdate = true;
+  scene.fog.color.copy(mixCol(A.fog, B.fog, f));
+  hemi.color.copy(mixCol(A.hemi, B.hemi, f));
+  keyLight.color.copy(mixCol(A.key, B.key, f));
+  sunDisc.material.color.copy(mixCol(A.sun, B.sun, f));
+  sunGlow.material.color.copy(mixCol(A.glow, B.glow, f));
+  return zi;
+}
+// Suchscheinwerfer über der fernen Skyline
+const farBeams = [-70, 20, 95].map((x, i) => {
+  const m = new THREE.Mesh(new THREE.ConeGeometry(9, 150, 20, 1, true).translate(0, -75, 0).rotateZ(Math.PI),
+    new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+  m.position.set(x, 0, -215); scene.add(m); return m;
+});
+// Lichtspur hinter dem Helden
+const trailTex = (() => {
+  const c = document.createElement('canvas'); c.width = 32; c.height = 64;
+  const x = c.getContext('2d'), d = x.createImageData(32, 64);
+  for (let yy = 0; yy < 64; yy++) for (let xx = 0; xx < 32; xx++) {
+    const i = (yy * 32 + xx) * 4, a = Math.pow(1 - yy / 63, 1.6) * Math.sin(Math.PI * xx / 31);
+    d.data[i] = d.data[i + 1] = d.data[i + 2] = 255; d.data[i + 3] = a * 255;
+  }
+  x.putImageData(d, 0, 0); return new THREE.CanvasTexture(c);
+})();
+const trail = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 5).rotateX(-Math.PI / 2).translate(0, 0, 2.7),
+  new THREE.MeshBasicMaterial({ map: trailTex, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false }));
+scene.add(trail);
 
 // --- Strecke ---
 const TRACK_LEN = 260;
@@ -1131,10 +1184,21 @@ function poseHero(H, t, st) {
     A[0].rotation.x = -r * 0.75; A[1].rotation.x = r * 0.75; A[0].rotation.z = -0.1; A[1].rotation.z = 0.1;
     H.body.position.y = Math.abs(r) * 0.07;
   }
-  H.slideK += ((st.slide ? 1 : 0) - H.slideK) * 0.35;
-  const k = H.slideK;
-  H.body.scale.set(1 + 0.12 * k, 1 - 0.48 * k, 1 + 0.1 * k);
-  H.body.rotation.x = -0.35 * k;
+  // Vorwärtsrolle statt Ducken: einkugeln und einmal komplett nach vorn drehen
+  H.slideK += ((st.slide ? 1 : 0) - H.slideK) * 0.45;
+  const k = H.slideK, sc = 1 - 0.4 * k, baseY = H.body.position.y;
+  H.body.scale.setScalar(sc);
+  let ang = 0;
+  if (st.slide) {
+    const r = Math.min(1, Math.max(0, st.roll || 0));
+    ang = -Math.PI * 2 * (r * r * (3 - 2 * r));
+    L[0].rotation.x = L[1].rotation.x = 1.9;
+    A[0].rotation.x = A[1].rotation.x = 1.6; A[0].rotation.z = 0.25; A[1].rotation.z = -0.25;
+  }
+  const c = 1.15 * sc * k;
+  H.body.rotation.x = ang;
+  H.body.position.y = baseY * (1 - k) + c - c * Math.cos(ang) - (st.slide ? 0.28 * k : 0);
+  H.body.position.z = -c * Math.sin(ang);
 }
 
 // Spieler-Effekte
@@ -1200,6 +1264,10 @@ function render(dt) {
 
   // Laufende Strecke
   const dist = v.dist || 0;
+  const zone = applyTheme(dist);
+  if (!game) lastZone = 0;
+  else if (zone !== lastZone) { if (zone > lastZone && !game.dead) { toast(THEMES[zone % THEMES.length].name.toUpperCase(), '#ffffff'); sfx.pickup(); } lastZone = zone; }
+  farBeams.forEach((m, i) => { m.rotation.z = Math.sin(t * 0.25 + i * 2.1) * 0.45; });
   gravelTex.offset.y = (dist / 4) % 1;
   tileTex.offset.y = (dist / 2.6) % 1;
   const off = dist % 2.4;
@@ -1230,7 +1298,7 @@ function render(dt) {
   heroModel.root.position.set(p.x, p.y, 0);
   heroModel.root.rotation.y = game ? (laneX(p.lane ?? 1) - p.x) * -0.08 : 0.0;
   const swinging = game && game.power > 0 && game.hero.power === 'swing';
-  poseHero(heroModel, t, { idle: !game, air: game && !p.onGround, slide: game && p.slide > 0 && p.onGround, swing: swinging });
+  poseHero(heroModel, t, { idle: !game, air: game && !p.onGround, slide: game && p.slide > 0 && p.onGround, roll: game ? 1 - p.slide / SLIDE_TIME : 0, swing: swinging });
 
   // Effekte am Helden
   shieldMesh.visible = !!(game && game.shield > 0 && !game.dead);
@@ -1239,6 +1307,12 @@ function render(dt) {
   if (magnetRing.visible) { magnetRing.position.set(p.x, p.y + 0.15 + Math.sin(t * 6) * 0.08, 0); const s = 1 + Math.sin(t * 10) * 0.06; magnetRing.scale.set(s, 1, s); }
   const boots = !!(game && game.pu.boots > 0 && !game.dead);
   bootGlow.forEach((b, i) => { b.visible = boots; b.position.set(p.x + (i ? 0.15 : -0.15), p.y + 0.1, 0.1); });
+  trail.visible = !!(game && !game.dead);
+  if (trail.visible) {
+    const dsh = game.power > 0 && game.hero.power === 'dash';
+    trail.position.set(p.x, p.y + 0.06, 0); trail.material.color.set(game.hero.color);
+    trail.material.opacity = dsh ? 0.9 : 0.38; trail.scale.set(dsh ? 1.5 : 1, 1, dsh ? 1.8 : 0.8 + game.speed / 44);
+  }
   const jetOn = !!(game && game.pu.jet > 0 && !game.dead);
   jetGlow.forEach((j, i) => { j.visible = jetOn; j.position.set(p.x + (i ? 0.2 : -0.2), p.y + 0.75 + Math.random() * 0.1, 0.35); });
   dashGlow.visible = !!(game && game.power > 0 && game.hero.power === 'dash' && !game.dead);
@@ -1431,10 +1505,11 @@ function updateHUD() {
   pb.classList.toggle('ready', game.energy >= 100 && game.power <= 0);
   $('powerName').textContent = game.power > 0 ? game.power.toFixed(1) + 's' : game.hero.powerName;
   const active = Object.keys(POWERUPS).filter(k => game.pu[k] > 0);
-  const sig = active.map(k => k + Math.ceil(game.pu[k])).join();
+  const cmb = game.combo >= 5 ? game.combo : 0;
+  const sig = active.map(k => k + Math.ceil(game.pu[k])).join() + '|' + cmb;
   if (sig !== updateHUD.sig) {
     updateHUD.sig = sig;
-    $('pubar').innerHTML = active.map(k => `<div class="pu"><i style="background:${POWERUPS[k].color}">${k === 'double' ? 'x2' : k === 'magnet' ? 'M' : k === 'jet' ? 'J' : '↑'}</i>${Math.ceil(game.pu[k])}s</div>`).join('');
+    $('pubar').innerHTML = (cmb ? `<div class="pu"><i style="background:#ffd84a">K</i>x${cmb}</div>` : '') + active.map(k => `<div class="pu"><i style="background:${POWERUPS[k].color}">${k === 'double' ? 'x2' : k === 'magnet' ? 'M' : k === 'jet' ? 'J' : '↑'}</i>${Math.ceil(game.pu[k])}s</div>`).join('');
   }
 }
 
