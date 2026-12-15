@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0d1030">
+<title>Hero Rush</title>
+<meta name="apple-mobile-web-app-title" content="Hero Rush">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<meta name="claude:search" content="Hero Rush is an endless runner game in the style of a three-lane subway runner, played with swipes or arrow keys. The player picks one of four original superheroes, each with a special power, and dodges barriers, beams and buses while collecting coins. Colourful sunset city with a chasing octopus robot villain.">
+<style>@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}</style>
+<style>
+  :root { --gold:#ffcc33; --ink:#0d1030; --panel:rgba(13,16,48,.88); }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
+  html,body { margin:0; height:100%; overflow:hidden; background:var(--ink); font-family:-apple-system, "SF Pro Rounded", "Segoe UI", Roboto, sans-serif; color:#fff; touch-action:none; overscroll-behavior:none; }
+  canvas#game { position:fixed; inset:0; width:100vw; height:100vh; display:block; }
+  .hud { position:fixed; top:calc(env(safe-area-inset-top) + 10px); left:12px; right:12px; display:flex; justify-content:space-between; align-items:flex-start; pointer-events:none; z-index:5; }
+  .pill { background:rgba(0,0,0,.45); border-radius:999px; padding:6px 14px; font-weight:800; font-size:18px; backdrop-filter:blur(6px); display:flex; gap:6px; align-items:center; }
+  .pill small { font-size:11px; opacity:.7; font-weight:700; letter-spacing:.06em; }
+  .coin { width:16px; height:16px; border-radius:50%; background:radial-gradient(circle at 35% 35%, #fff6b0, var(--gold) 45%, #c98a00); display:inline-block; box-shadow:0 0 6px rgba(255,204,51,.7); }
+  #pauseBtn { pointer-events:auto; border:0; color:#fff; width:40px; height:40px; border-radius:50%; background:rgba(0,0,0,.45); font-size:16px; font-weight:900; }
+  #powerBtn { position:fixed; right:18px; bottom:calc(env(safe-area-inset-bottom) + 22px); width:86px; height:86px; border-radius:50%; border:0; z-index:5; padding:0; background:conic-gradient(var(--hc,#19d3c5) calc(var(--e,0)*1%), rgba(255,255,255,.15) 0); box-shadow:0 6px 20px rgba(0,0,0,.4); }
+  #powerBtn span { position:absolute; inset:7px; border-radius:50%; background:#141838; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:11px; font-weight:800; letter-spacing:.04em; color:#fff; text-transform:uppercase; line-height:1.15; text-align:center; }
+  #powerBtn span b { font-size:22px; }
+  #powerBtn.ready { animation:pulse 1s infinite; }
+  @keyframes pulse { 50% { transform:scale(1.08); box-shadow:0 0 30px var(--hc,#19d3c5); } }
+  .hidden { display:none !important; }
+  .screen { position:fixed; inset:0; z-index:10; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 16px); background:linear-gradient(180deg, rgba(13,16,48,.55), rgba(13,16,48,.92)); }
+  .logo { font-size:clamp(40px, 12vw, 72px); font-weight:900; font-style:italic; letter-spacing:-.02em; line-height:.9; text-align:center; background:linear-gradient(180deg,#fff 20%, #ffcc33 60%, #ff7a1a); -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 4px 0 #a33a00) drop-shadow(0 8px 18px rgba(0,0,0,.5)); margin-bottom:4px; }
+  .tag { opacity:.8; font-weight:600; margin-bottom:14px; text-align:center; font-size:14px; }
+  .bank { margin-bottom:12px; }
+  .cards { display:flex; gap:12px; overflow-x:auto; scroll-snap-type:x mandatory; width:100%; max-width:760px; padding:6px 4px 14px; }
+  .card { flex:0 0 min(64vw, 210px); scroll-snap-align:center; border-radius:20px; background:var(--panel); border:3px solid transparent; padding:10px 12px 12px; text-align:center; position:relative; transition:transform .15s; }
+  .card.sel { border-color:var(--hc); transform:translateY(-4px); box-shadow:0 10px 30px -8px var(--hc); }
+  .card canvas { width:100%; height:150px; display:block; border-radius:14px; background:radial-gradient(circle at 50% 70%, color-mix(in srgb, var(--hc) 35%, transparent), transparent 70%); }
+  .card h3 { margin:6px 0 0; font-size:22px; font-weight:900; font-style:italic; color:var(--hc); }
+  .card .arch { font-size:11px; text-transform:uppercase; letter-spacing:.08em; opacity:.65; font-weight:700; }
+  .card p { font-size:13px; margin:6px 0 8px; opacity:.9; min-height:34px; line-height:1.3; }
+  .card .lock { position:absolute; top:10px; right:12px; font-size:12px; font-weight:800; background:rgba(0,0,0,.6); padding:4px 8px; border-radius:999px; display:flex; gap:4px; align-items:center; }
+  .btn { border:0; border-radius:16px; padding:14px 26px; font-size:18px; font-weight:900; letter-spacing:.02em; color:#2a1600; background:linear-gradient(180deg,#ffe27a,#ffb300); box-shadow:0 5px 0 #b36b00, 0 10px 24px rgba(0,0,0,.35); }
+  .btn:active { transform:translateY(3px); box-shadow:0 2px 0 #b36b00; }
+  .btn.alt { background:linear-gradient(180deg,#fff,#cfd6ff); color:#141838; box-shadow:0 5px 0 #7d86c2, 0 10px 24px rgba(0,0,0,.35); }
+  .btn.small { padding:8px 14px; font-size:14px; border-radius:12px; }
+  .btn[disabled] { filter:grayscale(1); opacity:.55; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; justify-content:center; }
+  .help { margin-top:16px; font-size:12px; opacity:.7; text-align:center; line-height:1.6; max-width:420px; }
+  .big { font-size:56px; font-weight:900; line-height:1; margin:6px 0; }
+  .stats { display:flex; gap:12px; margin:8px 0 20px; }
+  .stat { background:var(--panel); border-radius:16px; padding:10px 16px; text-align:center; min-width:96px; }
+  .stat b { display:block; font-size:22px; }
+  .stat small { opacity:.65; font-size:11px; text-transform:uppercase; letter-spacing:.08em; font-weight:700; }
+  .newbest { color:var(--gold); font-weight:900; letter-spacing:.1em; animation:pulse 1s infinite; }
+  #toast { position:fixed; top:35%; left:50%; transform:translate(-50%,-50%); font-size:30px; font-weight:900; font-style:italic; z-index:6; pointer-events:none; text-shadow:0 4px 0 rgba(0,0,0,.4); opacity:0; transition:opacity .2s; text-align:center; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div class="hud hidden" id="hud">
+  <div style="display:flex; flex-direction:column; gap:6px;">
+    <div class="pill"><small>PUNKTE</small> <span id="score">0</span></div>
+    <div class="pill"><span class="coin"></span> <span id="coins">0</span></div>
+  </div>
+  <button id="pauseBtn">II</button>
+</div>
+<button id="powerBtn" class="hidden"><span><b>⚡</b><em id="powerName" style="font-style:normal">Kraft</em></span></button>
+<div id="toast"></div>
+
+<!-- Menu -->
+<div class="screen" id="menu">
+  <div class="logo">HERO<br>RUSH</div>
+  <div class="tag">Renn, weich aus, entfessle deine Kraft!</div>
+  <div class="pill bank"><span class="coin"></span> <span id="bankCoins">0</span> &nbsp;·&nbsp; <small>BEST</small> <span id="bestScore">0</span></div>
+  <div class="cards" id="cards"></div>
+  <div class="row" style="margin-top:6px;"><button class="btn" id="playBtn">LOS GEHT'S</button></div>
+  <div class="help">Wischen ← → Spur wechseln · ↑ springen · ↓ rutschen<br>Doppeltipp oder Kraft-Button = Superkraft (wenn Leiste voll)<br>Tastatur: Pfeiltasten / WASD · Leertaste = Kraft</div>
+</div>
+
+<!-- Pause -->
+<div class="screen hidden" id="pause">
+  <div class="logo" style="font-size:48px">PAUSE</div>
+  <div class="row" style="margin-top:20px;"><button class="btn" id="resumeBtn">WEITER</button><button class="btn alt" id="quitBtn">MENÜ</button></div>
+</div>
+
+<!-- Game over -->
+<div class="screen hidden" id="over">
+  <div class="tag" id="overMsg" style="font-size:16px;">Dr. Krake hat dich erwischt!</div>
+  <div class="big" id="overScore">0</div>
+  <div id="newBest" class="newbest hidden">NEUER REKORD!</div>
+  <div class="stats">
+    <div class="stat"><b id="overCoins">0</b><small>Münzen</small></div>
+    <div class="stat"><b id="overDist">0 m</b><small>Strecke</small></div>
+    <div class="stat"><b id="overBest">0</b><small>Rekord</small></div>
+  </div>
+  <div class="row"><button class="btn" id="againBtn">NOCHMAL</button><button class="btn alt" id="heroesBtn">HELDEN</button></div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+// ---------- Helden ----------
+const HEROES = [
+  { id:'volt', name:'Volt', arch:'Der Speedster', color:'#19d3c5', cost:0,
+    power:'dash', powerName:'Dash', desc:'Speed-Dash: 3 Sek. superschnell & unverwundbar – bricht durch alles.' },
+  { id:'bastion', name:'Bastion', arch:'Der Tech-Anzug', color:'#3ee07a', cost:400,
+    power:'shield', powerName:'Schild', desc:'Energieschild: fängt 8 Sek. lang einen Treffer ab.' },
+  { id:'weaver', name:'Weaver', arch:'Der Wandkletterer', color:'#ff7a1a', cost:1000,
+    power:'swing', powerName:'Schwung', desc:'Schwingt 4 Sek. an Energiefäden über alle Hindernisse.' },
+  { id:'donar', name:'Donar', arch:'Der Donnergott', color:'#6aa8ff', cost:2000,
+    power:'quake', powerName:'Donner', desc:'Schockwelle: räumt alle Hindernisse vor dir weg.' },
+];
+
+// ---------- Speicher (sicher) ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('herorush_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('herorush_' + k, JSON.stringify(v)); } catch (e) {} }
+};
+let bank = store.get('bank', 0);
+let best = store.get('best', 0);
+let owned = store.get('owned', ['volt']);
+let selected = store.get('selected', 'volt');
+if (!owned.includes(selected)) selected = 'volt';
+
+// ---------- Canvas ----------
+const cv = document.getElementById('game');
+const ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, F = 0, HOR = 0;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  F = Math.min(H * 0.95, W * 1.6);
+  HOR = H * 0.36;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------- Welt ----------
+const LANE_W = 2.2, TRACK_HALF = 3.6, SPAWN_Z = 140, CAM_Z = -6.5;
+const G = 32, JUMP_V = 11.5;
+let cam = { x: 0, y: 3.4 };
+let state = 'menu';
+let game;
+
+function laneX(l) { return (l - 1) * LANE_W; }
+
+function newGame() {
+  const hero = HEROES.find(h => h.id === selected);
+  game = {
+    hero, t: 0, dist: 0, speed: 20, coins: 0, energy: 0,
+    p: { lane: 1, x: 0, y: 0, vy: 0, slide: 0, onGround: true },
+    obs: [], items: [], parts: [], blds: [], rings: [],
+    spawnAcc: 0, rows: 0,
+    power: 0, shield: 0, invuln: 0, stumble: 0, flash: 0,
+    villain: 1.0, // 0 = nah, 1 = weg
+    dead: false, deadT: 0
+  };
+  for (let z = -10; z < SPAWN_Z + 40; z += 0) z = addBuildingPair(z);
+}
+
+function addBuildingPair(z) {
+  const depth = 6 + Math.random() * 10;
+  for (const side of [-1, 1]) {
+    const hue = [222, 250, 200, 280, 15][Math.floor(Math.random() * 5)];
+    game.blds.push({ side, z, depth, h: 6 + Math.random() * 16, w: 5 + Math.random() * 4,
+      col: `hsl(${hue},${25 + Math.random() * 20}%,${22 + Math.random() * 16}%)`, win: Math.random() < 0.8 });
+  }
+  return z + depth + 1.5 + Math.random() * 3;
+}
+
+// ---------- Spawning ----------
+function spawnRow(z) {
+  game.rows++;
+  const easy = game.rows < 5;
+  const types = [];
+  for (let i = 0; i < 3; i++) {
+    const r = Math.random();
+    let t = 'none';
+    if (r < 0.22) t = 'barrier'; else if (r < 0.37) t = 'bar'; else if (r < 0.58) t = 'bus';
+    types.push(t);
+  }
+  if (easy) { const keep = Math.floor(Math.random() * 3); for (let i = 0; i < 3; i++) if (i !== keep) types[i] = 'none'; }
+  // Mindestens eine Spur ohne Bus
+  if (types.every(t => t === 'bus')) types[Math.floor(Math.random() * 3)] = 'none';
+  if (types.filter(t => t === 'bus').length === 2 && Math.random() < 0.5) types[types.indexOf('bus')] = 'none';
+
+  types.forEach((t, lane) => {
+    if (t === 'barrier') game.obs.push({ type: t, lane, z, len: 0.5, h: 1.05 });
+    if (t === 'bar') game.obs.push({ type: t, lane, z, len: 0.4, y0: 1.45, h: 2.3 });
+    if (t === 'bus') game.obs.push({ type: t, lane, z, len: 12, h: 3.1, hue: [48, 200, 350][Math.floor(Math.random()*3)] });
+  });
+
+  // Münzen
+  const free = types.map((t, i) => t === 'none' ? i : -1).filter(i => i >= 0);
+  if (free.length && Math.random() < 0.75) {
+    const lane = free[Math.floor(Math.random() * free.length)];
+    for (let k = 0; k < 6; k++) game.items.push({ type: 'coin', lane, z: z - 4 + k * 2.4, y: 0.9 });
+  }
+  const bLane = types.indexOf('barrier');
+  if (bLane >= 0 && Math.random() < 0.5) {
+    for (let k = -2; k <= 2; k++) game.items.push({ type: 'coin', lane: bLane, z: z + k * 1.8, y: 1.2 + (1 - (k * k) / 4) * 1.3 });
+  }
+  if (free.length && Math.random() < 0.14) {
+    const lane = free[Math.floor(Math.random() * free.length)];
+    game.items.push({ type: 'orb', lane, z: z + 6, y: 1.2 });
+  }
+}
+
+// ---------- Eingabe ----------
+function move(dir) {
+  if (state !== 'play' || game.dead) return;
+  const p = game.p;
+  if (dir === 'left' || dir === 'right') {
+    const target = p.lane + (dir === 'left' ? -1 : 1);
+    if (target < 0 || target > 2) { bump(); return; }
+    // Bus seitlich blockiert?
+    const flying = game.power > 0 && game.hero.power === 'swing';
+    const blocked = !flying && game.obs.some(o => o.type === 'bus' && o.lane === target && o.z < 0.6 && o.z + o.len > -0.6 && p.y < o.h);
+    if (blocked) { bump(); return; }
+    p.lane = target;
+  } else if (dir === 'up') {
+    if (p.onGround) { p.vy = JUMP_V; p.onGround = false; p.slide = 0; }
+  } else if (dir === 'down') {
+    if (!p.onGround) p.vy = -24;
+    p.slide = 0.75;
+  }
+}
+function bump() {
+  if (game.invuln > 0 || game.power > 0 && game.hero.power !== 'shield') return;
+  if (game.shield > 0) { game.shield = 0; toast('Schild!', game.hero.color); return; }
+  if (game.stumble > 0) { die('Zweimal gestolpert – Dr. Krake hat dich!'); return; }
+  game.stumble = 4; game.invuln = 0.6; game.flash = 0.25;
+  toast('Achtung!', '#ff5a5a');
+}
+function activatePower() {
+  if (state !== 'play' || game.dead || game.energy < 100 || game.power > 0) return;
+  game.energy = 0;
+  const h = game.hero;
+  if (h.power === 'dash') { game.power = 3; }
+  if (h.power === 'shield') { game.power = 8; game.shield = 8; }
+  if (h.power === 'swing') {
+    game.power = 4;
+    for (let k = 0; k < 14; k++) game.items.push({ type: 'coin', lane: game.p.lane, z: 8 + k * 3, y: 4.6 });
+  }
+  if (h.power === 'quake') {
+    game.power = 0.8; game.invuln = 0.8;
+    game.rings.push({ t: 0 });
+    game.obs.forEach(o => { if (o.z < 90) { burst(laneX(o.lane), 1, Math.max(o.z, 1), '#9cc8ff', 14); o.gone = true; } });
+    game.flash = 0.35;
+  }
+  toast(h.powerName.toUpperCase() + '!', h.color);
+}
+
+let touch = null, lastTap = 0;
+cv.addEventListener('touchstart', e => {
+  const t = e.changedTouches[0];
+  touch = { x: t.clientX, y: t.clientY, done: false, time: performance.now() };
+}, { passive: true });
+cv.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (!touch || touch.done) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) > 28) {
+    touch.done = true;
+    if (Math.abs(dx) > Math.abs(dy)) move(dx < 0 ? 'left' : 'right'); else move(dy < 0 ? 'up' : 'down');
+  }
+}, { passive: false });
+cv.addEventListener('touchend', e => {
+  if (touch && !touch.done) {
+    const now = performance.now();
+    if (now - lastTap < 300) { activatePower(); lastTap = 0; } else lastTap = now;
+  }
+  touch = null;
+}, { passive: true });
+document.addEventListener('gesturestart', e => e.preventDefault());
+
+// Maus (Desktop-Test)
+let mouse = null;
+cv.addEventListener('mousedown', e => { mouse = { x: e.clientX, y: e.clientY, done: false }; });
+cv.addEventListener('mousemove', e => {
+  if (!mouse || mouse.done) return;
+  const dx = e.clientX - mouse.x, dy = e.clientY - mouse.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) > 30) { mouse.done = true; if (Math.abs(dx) > Math.abs(dy)) move(dx < 0 ? 'left' : 'right'); else move(dy < 0 ? 'up' : 'down'); }
+});
+cv.addEventListener('mouseup', () => { mouse = null; });
+cv.addEventListener('dblclick', activatePower);
+
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'arrowleft' || k === 'a') move('left');
+  else if (k === 'arrowright' || k === 'd') move('right');
+  else if (k === 'arrowup' || k === 'w') move('up');
+  else if (k === 'arrowdown' || k === 's') move('down');
+  else if (k === ' ' || k === 'e') { e.preventDefault(); activatePower(); }
+  else if (k === 'escape' || k === 'p') togglePause();
+  if (k === ' ' && state === 'menu') startGame();
+});
+
+// ---------- Update ----------
+function update(dt) {
+  const g = game, p = g.p, h = g.hero;
+  g.t += dt;
+  if (g.dead) { g.deadT += dt; g.villain = Math.max(0, g.villain - dt * 1.5); updateParts(dt); return; }
+
+  g.speed = Math.min(44, 20 + g.dist * 0.012);
+  const dashing = g.power > 0 && h.power === 'dash';
+  const v = g.speed * (dashing ? 1.7 : 1) * (g.stumble > 3.4 ? 0.6 : 1);
+  const d = v * dt;
+  g.dist += d;
+
+  // Timer
+  g.power = Math.max(0, g.power - dt);
+  g.shield = Math.max(0, g.shield - dt);
+  g.invuln = Math.max(0, g.invuln - dt);
+  g.flash = Math.max(0, g.flash - dt);
+  g.stumble = Math.max(0, g.stumble - dt);
+  g.villain += ((g.stumble > 0 ? 0.25 : 1) - g.villain) * Math.min(1, dt * 2.5);
+
+  // Spieler
+  p.x += (laneX(p.lane) - p.x) * Math.min(1, dt * 16);
+  const swinging = g.power > 0 && h.power === 'swing';
+  if (swinging) {
+    p.y += (4.4 - p.y) * Math.min(1, dt * 6); p.vy = 0; p.onGround = false; p.slide = 0;
+  } else if (!p.onGround) {
+    p.vy -= G * dt; p.y += p.vy * dt;
+    if (p.y <= 0) { p.y = 0; p.vy = 0; p.onGround = true; }
+  }
+  p.slide = Math.max(0, p.slide - dt);
+
+  // Welt bewegen
+  for (const o of g.obs) o.z -= d;
+  for (const it of g.items) it.z -= d;
+  for (const b of g.blds) b.z -= d;
+  g.obs = g.obs.filter(o => !o.gone && o.z + o.len > CAM_Z);
+  g.items = g.items.filter(i => !i.gone && i.z > CAM_Z);
+  g.blds = g.blds.filter(b => b.z + b.depth > CAM_Z);
+  let lastZ = g.blds.length ? Math.max(...g.blds.map(b => b.z + b.depth)) : 0;
+  while (lastZ < SPAWN_Z + 40) lastZ = addBuildingPair(lastZ + 1);
+
+  g.spawnAcc += d;
+  const gap = Math.max(15, 30 - g.speed * 0.32);
+  if (g.spawnAcc > gap) { g.spawnAcc = 0; spawnRow(SPAWN_Z); }
+
+  // Kollision Hindernisse
+  const curLane = Math.round(p.x / LANE_W) + 1;
+  const pTop = p.y + (p.slide > 0 ? 0.8 : 1.8);
+  for (const o of g.obs) {
+    if (o.lane !== curLane || o.z > 0.45 || o.z + o.len < -0.45) continue;
+    let hit = false;
+    if (o.type === 'barrier') hit = p.y < o.h - 0.05;
+    if (o.type === 'bar') hit = pTop > o.y0 && p.y < o.h;
+    if (o.type === 'bus') hit = p.y < o.h;
+    if (!hit) continue;
+    if (g.invuln > 0 || swinging || dashing) { smash(o); continue; }
+    if (g.shield > 0) { g.shield = 0; g.power = 0; g.invuln = 0.6; smash(o); toast('Schild gebrochen!', h.color); continue; }
+    die(o.type === 'bus' ? 'Volle Kanne gegen den Bus!' : o.type === 'bar' ? 'Balken übersehen – rutschen!' : 'Über die Barriere springen!');
+    return;
+  }
+
+  // Items
+  for (const it of g.items) {
+    if (it.lane !== curLane || Math.abs(it.z) > 0.9) continue;
+    const cy = p.y + 0.9;
+    if (Math.abs(it.y - cy) > 1.6) continue;
+    it.gone = true;
+    if (it.type === 'coin') { g.coins++; if (g.power <= 0) g.energy = Math.min(100, g.energy + 2); burst(laneX(it.lane), it.y, 1.2, '#ffd84a', 4); }
+    else { g.energy = Math.min(100, g.energy + 34); burst(laneX(it.lane), it.y, 1.2, '#7fe6ff', 12); toast('+ENERGIE', '#7fe6ff'); }
+  }
+
+  for (const r of g.rings) r.t += dt;
+  g.rings = g.rings.filter(r => r.t < 0.9);
+  updateParts(dt);
+
+  // Kamera
+  cam.x += (p.x * 0.55 - cam.x) * Math.min(1, dt * 6);
+  cam.y += (3.4 + p.y * 0.45 - cam.y) * Math.min(1, dt * 5);
+}
+
+function smash(o) { o.gone = true; burst(laneX(o.lane), 1.2, 1.5, '#ffffff', 16); }
+function burst(x, y, z, col, n) {
+  for (let i = 0; i < n; i++) game.parts.push({ x, y, z, vx: (Math.random() - .5) * 8, vy: Math.random() * 7, vz: (Math.random() - .3) * 6, life: .6 + Math.random() * .4, col });
+}
+function updateParts(dt) {
+  for (const q of game.parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; q.vy -= 18 * dt; q.life -= dt; }
+  game.parts = game.parts.filter(q => q.life > 0);
+}
+
+function die(msg) {
+  const g = game;
+  g.dead = true; g.flash = 0.4;
+  burst(g.p.x, 1, 0.5, g.hero.color, 24);
+  const score = currentScore();
+  bank += g.coins; store.set('bank', bank);
+  const isBest = score > best; if (isBest) { best = score; store.set('best', best); }
+  setTimeout(() => {
+    state = 'over';
+    $('overMsg').textContent = msg;
+    $('overScore').textContent = score.toLocaleString('de-DE');
+    $('overCoins').textContent = g.coins;
+    $('overDist').textContent = Math.floor(g.dist) + ' m';
+    $('overBest').textContent = best.toLocaleString('de-DE');
+    $('newBest').classList.toggle('hidden', !isBest);
+    showScreen('over');
+  }, 1100);
+}
+function currentScore() { return Math.floor(game.dist * 1.0) + game.coins * 10; }
+
+// ---------- Projektion & Zeichnen ----------
+function proj(x, y, z) {
+  const dz = z - CAM_Z;
+  if (dz < 0.2) return null;
+  const s = F / dz;
+  return { x: W / 2 + (x - cam.x) * s, y: HOR + (cam.y - y) * s, s };
+}
+
+function poly(pts, fill) {
+  ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+}
+
+function drawBox(x, w, y0, y1, z0, z1, front, top, side) {
+  z0 = Math.max(z0, CAM_Z + 0.4);
+  if (z1 <= z0) return null;
+  const l = x - w / 2, r = x + w / 2;
+  const a = proj(l, y1, z0), b = proj(r, y1, z0), c = proj(r, y0, z0), dd = proj(l, y0, z0);
+  const a2 = proj(l, y1, z1), b2 = proj(r, y1, z1), c2 = proj(r, y0, z1), d2 = proj(l, y0, z1);
+  if (!a || !a2) return null;
+  if (cam.y > y1) poly([a, b, b2, a2], top);
+  if (cam.x > r) poly([b, b2, c2, c], side);
+  else if (cam.x < l) poly([a, a2, d2, dd], side);
+  poly([a, b, c, dd], front);
+  return { x: a.x, y: a.y, w: b.x - a.x, h: dd.y - a.y, s: a.s };
+}
+
+function drawSky() {
+  const g = ctx.createLinearGradient(0, 0, 0, HOR + 40);
+  g.addColorStop(0, '#2a1f6e'); g.addColorStop(0.55, '#e05a8a'); g.addColorStop(1, '#ffb36b');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, HOR + 2);
+  // Sonne
+  ctx.fillStyle = 'rgba(255,230,150,.9)';
+  ctx.beginPath(); ctx.arc(W * 0.5, HOR - 10, Math.min(W, H) * 0.09, Math.PI, 0); ctx.fill();
+  // Skyline
+  const off = (game ? game.dist * 0.4 : performance.now() * 0.01) % 60;
+  ctx.fillStyle = '#3b2463';
+  for (let i = -1; i < W / 30 + 2; i++) {
+    const seed = Math.sin((i + Math.floor((game ? game.dist * 0.4 : 0) / 60) * 3) * 12.9898) * 43758.5453;
+    const hh = 20 + (seed - Math.floor(seed)) * 60;
+    ctx.fillRect(i * 30 - (off / 2), HOR - hh, 26, hh + 2);
+  }
+}
+
+function drawGround() {
+  ctx.fillStyle = '#2b2f4a'; ctx.fillRect(0, HOR, W, H - HOR);
+  const far = SPAWN_Z + 30, near = CAM_Z + 0.5;
+  // Gleisbett
+  const a = proj(-TRACK_HALF, 0, near), b = proj(TRACK_HALF, 0, near), c = proj(TRACK_HALF, 0, far), d = proj(-TRACK_HALF, 0, far);
+  poly([a, b, c, d], '#5a4b44');
+  // Bürgersteige
+  poly([proj(-TRACK_HALF - 2.5, 0, near), a, d, proj(-TRACK_HALF - 2.5, 0, far)], '#8a8fa8');
+  poly([b, proj(TRACK_HALF + 2.5, 0, near), proj(TRACK_HALF + 2.5, 0, far), c], '#8a8fa8');
+  // Schwellen
+  const dist = game ? game.dist : performance.now() * 0.02;
+  const off = dist % 2.4;
+  ctx.fillStyle = '#3d302a';
+  for (let z = -off + 30 * 2.4; z > near; z -= 2.4) {
+    if (z > far) continue;
+    const p1 = proj(-TRACK_HALF + 0.2, 0, z), p2 = proj(TRACK_HALF - 0.2, 0, z), p3 = proj(TRACK_HALF - 0.2, 0, z + 0.6), p4 = proj(-TRACK_HALF + 0.2, 0, z + 0.6);
+    if (p1 && p3) poly([p1, p2, p3, p4], '#3d302a');
+  }
+  // Schienen
+  for (let l = 0; l < 3; l++) for (const s of [-0.6, 0.6]) {
+    const x = laneX(l) + s;
+    poly([proj(x - 0.07, 0.02, near), proj(x + 0.07, 0.02, near), proj(x + 0.07, 0.02, far), proj(x - 0.07, 0.02, far)], '#c9cfe0');
+  }
+}
+
+function drawBuilding(b) {
+  const xIn = b.side * (TRACK_HALF + 3), xOut = xIn + b.side * b.w;
+  const cx = (xIn + xOut) / 2;
+  const r = drawBox(cx, b.w, 0, b.h, b.z, b.z + b.depth, b.col, shade(b.col, 12), shade(b.col, -10));
+  if (!r || !b.win || r.s < 6) return;
+  ctx.fillStyle = 'rgba(255,220,140,.55)';
+  const cols = 3, rows = Math.floor(b.h / 2.2);
+  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+    if ((i * 7 + j * 3 + Math.floor(b.h)) % 4 === 0) continue;
+    ctx.fillRect(r.x + r.w * (0.12 + i * 0.3), r.y + r.h * (0.06 + j / rows * 0.9), r.w * 0.16, r.h / rows * 0.45);
+  }
+}
+function shade(hsl, dl) { return hsl.replace(/(\d+(?:\.\d+)?)%\)$/, (m, l) => Math.max(0, Math.min(100, +l + dl)) + '%)'); }
+
+function drawObstacle(o) {
+  const x = laneX(o.lane);
+  if (o.type === 'barrier') {
+    const r = drawBox(x, 1.9, 0, o.h, o.z, o.z + o.len, '#f2f2f2', '#ffffff', '#c9c9c9');
+    if (r) { ctx.fillStyle = '#e8343a'; const n = 5; for (let i = 0; i < n; i += 2) ctx.fillRect(r.x + r.w * i / n, r.y, r.w / n, r.h * 0.55); }
+    drawBox(x - 0.75, 0.15, 0, o.h, o.z + 0.1, o.z + 0.3, '#555', '#666', '#444');
+    drawBox(x + 0.75, 0.15, 0, o.h, o.z + 0.1, o.z + 0.3, '#555', '#666', '#444');
+  } else if (o.type === 'bar') {
+    drawBox(x - 0.95, 0.18, 0, o.h, o.z, o.z + 0.2, '#ffcc33', '#ffe07a', '#c99a10');
+    drawBox(x + 0.95, 0.18, 0, o.h, o.z, o.z + 0.2, '#ffcc33', '#ffe07a', '#c99a10');
+    const r = drawBox(x, 2.0, o.y0, o.h, o.z, o.z + o.len, '#222533', '#333647', '#1a1c28');
+    if (r) { ctx.fillStyle = '#ffcc33'; for (let i = 0; i < 6; i += 2) ctx.fillRect(r.x + r.w * i / 6, r.y, r.w / 6, r.h); }
+  } else if (o.type === 'bus') {
+    const base = `hsl(${o.hue},80%,55%)`;
+    const r = drawBox(x, 2.0, 0.25, o.h, o.z, o.z + o.len, base, `hsl(${o.hue},70%,68%)`, `hsl(${o.hue},70%,40%)`);
+    if (r) {
+      ctx.fillStyle = '#1b2a44'; ctx.fillRect(r.x + r.w * 0.08, r.y + r.h * 0.12, r.w * 0.84, r.h * 0.38);
+      ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(r.x + r.w * 0.12, r.y + r.h * 0.15, r.w * 0.2, r.h * 0.1);
+      ctx.fillStyle = '#fff6c0';
+      ctx.beginPath(); ctx.arc(r.x + r.w * 0.18, r.y + r.h * 0.78, r.w * 0.07, 0, 7); ctx.arc(r.x + r.w * 0.82, r.y + r.h * 0.78, r.w * 0.07, 0, 7); ctx.fill();
+      ctx.fillStyle = '#111'; ctx.fillRect(r.x, r.y + r.h * 0.92, r.w, r.h * 0.08);
+    }
+  }
+}
+
+function drawItem(it) {
+  const p = proj(laneX(it.lane), it.y, it.z);
+  if (!p) return;
+  const r = p.s * 0.36;
+  if (it.type === 'coin') {
+    const sx = Math.abs(Math.cos(game.t * 4 + it.z * 0.3));
+    ctx.fillStyle = '#c98a00';
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, Math.max(1, r * sx), r, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffd84a';
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, Math.max(1, r * sx * 0.78), r * 0.78, 0, 0, 7); ctx.fill();
+  } else {
+    const pulse = 1 + Math.sin(game.t * 8) * 0.12;
+    const gr = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 1.8 * pulse);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.35, '#7fe6ff'); gr.addColorStop(1, 'rgba(60,140,255,0)');
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y, r * 1.8 * pulse, 0, 7); ctx.fill();
+  }
+}
+
+// ---------- Helden zeichnen (Rückansicht) ----------
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); ctx.fill(); }
+
+function drawHero(c, x, y, u, hero, t, st) {
+  const prev = ctx; // drawHero nutzt globalen ctx-Wrapper
+  return drawHeroOn(c, x, y, u, hero, t, st);
+}
+function drawHeroOn(c, x, y, u, hero, t, st) {
+  c.save();
+  c.translate(x, y);
+  c.scale(u, u);
+  if (st.slide) c.scale(1.2, 0.55);
+  const run = st.air ? 0.6 : Math.sin(t * 16);
+  const col = hero.color;
+  const R = (x, y, w, h, r, f) => { c.fillStyle = f; c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); c.fill(); };
+  const C = (x, y, r, f) => { c.fillStyle = f; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
+
+  // Umhang Donar (hinter Körper? Rückansicht: Umhang ist vorne sichtbar -> nach Körper zeichnen)
+  const legCol = { volt: '#0e8f86', bastion: '#3a3f46', weaver: '#1a1a1a', donar: '#2b3550' }[hero.id];
+  const bootCol = { volt: '#ffffff', bastion: '#2a2e33', weaver: '#ff7a1a', donar: '#4a3320' }[hero.id];
+  // Beine
+  R(-0.3, -0.9 + run * 0.1, 0.24, 0.9 - run * 0.1, 0.08, legCol);
+  R(0.06, -0.9 - run * 0.1, 0.24, 0.9 + run * 0.1, 0.08, legCol);
+  R(-0.32, -0.16 + run * 0.1, 0.28, 0.18, 0.06, bootCol);
+  R(0.04, -0.16 - run * 0.1 + Math.max(0, run * 0.2), 0.28, 0.18, 0.06, bootCol);
+  // Arme
+  const armCol = { volt: col, bastion: '#2f8f55', weaver: '#1a1a1a', donar: '#c99b7a' }[hero.id];
+  c.save(); c.translate(-0.42, -1.55); c.rotate(-run * 0.5); R(-0.1, 0, 0.2, 0.62, 0.09, armCol); c.restore();
+  c.save(); c.translate(0.42, -1.55); c.rotate(run * 0.5); R(-0.1, 0, 0.2, 0.62, 0.09, armCol); c.restore();
+  // Torso
+  if (hero.id === 'volt') {
+    R(-0.38, -1.62, 0.76, 0.78, 0.18, col);
+    R(-0.06, -1.6, 0.12, 0.74, 0.05, '#ffffff');
+    // Helm mit Finnen
+    C(0, -1.8, 0.22, col);
+    c.fillStyle = '#ffffff';
+    c.beginPath(); c.moveTo(-0.2, -1.85); c.lineTo(-0.36, -1.98); c.lineTo(-0.18, -1.72); c.fill();
+    c.beginPath(); c.moveTo(0.2, -1.85); c.lineTo(0.36, -1.98); c.lineTo(0.18, -1.72); c.fill();
+  } else if (hero.id === 'bastion') {
+    R(-0.42, -1.66, 0.84, 0.82, 0.12, '#2f8f55');
+    C(-0.42, -1.55, 0.17, '#3a3f46'); C(0.42, -1.55, 0.17, '#3a3f46');
+    // Hex-Kern
+    c.fillStyle = '#8affb8'; c.beginPath();
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; c.lineTo(Math.cos(a) * 0.13, -1.28 + Math.sin(a) * 0.13); }
+    c.fill();
+    C(0, -1.84, 0.21, '#3a3f46'); R(-0.21, -1.88, 0.42, 0.06, 0.02, '#8affb8');
+  } else if (hero.id === 'weaver') {
+    R(-0.38, -1.62, 0.76, 0.78, 0.16, col);
+    c.strokeStyle = '#1a1a1a'; c.lineWidth = 0.05;
+    c.beginPath(); c.moveTo(-0.3, -1.5); c.lineTo(-0.1, -1.3); c.lineTo(-0.3, -1.1); c.lineTo(-0.1, -0.92); c.stroke();
+    c.beginPath(); c.moveTo(0.3, -1.5); c.lineTo(0.1, -1.3); c.lineTo(0.3, -1.1); c.lineTo(0.1, -0.92); c.stroke();
+    // Kapuze
+    c.fillStyle = '#1a1a1a'; c.beginPath(); c.moveTo(-0.24, -1.62); c.quadraticCurveTo(0, -2.18, 0.24, -1.62); c.fill();
+    C(0, -1.8, 0.2, '#1a1a1a');
+  } else if (hero.id === 'donar') {
+    R(-0.4, -1.62, 0.8, 0.8, 0.14, '#2b3550');
+    // Axt auf dem Rücken
+    c.strokeStyle = '#6b4a2b'; c.lineWidth = 0.07; c.beginPath(); c.moveTo(-0.32, -0.95); c.lineTo(0.3, -1.85); c.stroke();
+    c.fillStyle = '#d8dde8'; c.beginPath(); c.moveTo(0.22, -1.78); c.quadraticCurveTo(0.55, -1.95, 0.48, -1.62); c.lineTo(0.3, -1.66); c.fill();
+    // Fellumhang
+    c.fillStyle = '#7a5532'; c.beginPath(); c.moveTo(-0.44, -1.6); c.lineTo(0.44, -1.6); c.lineTo(0.52, -0.7);
+    for (let i = 0; i <= 6; i++) c.lineTo(0.52 - i * 1.04 / 6, -0.7 + (i % 2 ? 0.1 : 0));
+    c.lineTo(-0.44, -1.6); c.fill();
+    c.fillStyle = '#9b7046'; R(-0.46, -1.68, 0.92, 0.14, 0.07, '#9b7046');
+    // Rotes Haar
+    C(0, -1.84, 0.22, '#c4501d'); R(-0.2, -1.84, 0.4, 0.3, 0.1, '#c4501d');
+    c.fillStyle = '#9fb3d9'; R(-0.22, -2.02, 0.44, 0.08, 0.03, '#9fb3d9');
+  }
+  c.restore();
+}
+
+function drawPlayer() {
+  const g = game, p = g.p, h = g.hero;
+  const gp = proj(p.x, 0, 0);
+  const fp = proj(p.x, p.y, 0);
+  if (!gp || !fp) return;
+  // Schatten
+  ctx.fillStyle = 'rgba(0,0,0,.35)';
+  ctx.beginPath(); ctx.ellipse(gp.x, gp.y, gp.s * 0.5 / (1 + p.y * 0.15), gp.s * 0.14, 0, 0, 7); ctx.fill();
+  const u = fp.s;
+  const active = g.power > 0;
+  // Effekte hinter dem Helden
+  if (active && h.power === 'dash') {
+    ctx.strokeStyle = 'rgba(25,211,197,.7)'; ctx.lineWidth = 3;
+    for (let i = 0; i < 10; i++) {
+      const xx = fp.x + (Math.random() - .5) * u * 1.2, yy = fp.y - Math.random() * u * 1.8;
+      ctx.beginPath(); ctx.moveTo(xx, yy); ctx.lineTo(xx + (xx - W / 2) * 0.15, yy + u * 0.6); ctx.stroke();
+    }
+  }
+  if (active && h.power === 'swing') {
+    ctx.strokeStyle = 'rgba(255,210,122,.85)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(fp.x - u * 0.4, fp.y - u * 1.9); ctx.lineTo(fp.x - u * 1.5 + Math.sin(g.t * 3) * u, 0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(fp.x + u * 0.4, fp.y - u * 1.9); ctx.lineTo(fp.x + u * 1.5 + Math.cos(g.t * 3) * u, 0); ctx.stroke();
+  }
+  const blink = g.invuln > 0 && !active && Math.floor(g.t * 20) % 2 === 0;
+  if (!g.dead && !blink) drawHeroOn(ctx, fp.x, fp.y, u, h, g.t, { slide: p.slide > 0 && p.onGround, air: !p.onGround });
+  if (g.shield > 0) {
+    ctx.strokeStyle = `rgba(138,255,184,${0.5 + Math.sin(g.t * 10) * 0.2})`; ctx.lineWidth = 4;
+    ctx.fillStyle = 'rgba(138,255,184,.12)';
+    ctx.beginPath(); ctx.ellipse(fp.x, fp.y - u * 0.95, u * 0.85, u * 1.15, 0, 0, 7); ctx.fill(); ctx.stroke();
+  }
+}
+
+function drawVillain() {
+  const g = game;
+  const k = g.dead ? 0 : g.villain; // 0 = ganz nah
+  if (k > 0.97) return;
+  const size = Math.min(W, H) * 0.55;
+  const cx = W / 2 + Math.sin(g.t * 2) * 20;
+  const top = H - size * 0.55 * (1 - k) - 10;
+  // Tentakel
+  ctx.strokeStyle = '#3d1f55'; ctx.lineCap = 'round';
+  for (let i = 0; i < 4; i++) {
+    const side = i < 2 ? -1 : 1, n = i % 2;
+    ctx.lineWidth = size * 0.07;
+    ctx.beginPath(); ctx.moveTo(cx + side * size * 0.3, top + size * 0.3);
+    ctx.quadraticCurveTo(cx + side * size * (0.7 + n * 0.2), top - size * (0.1 + n * 0.25) + Math.sin(g.t * 5 + i) * 20,
+      cx + side * size * (0.45 + n * 0.3), top - size * (0.25 + n * 0.1));
+    ctx.stroke();
+    ctx.fillStyle = '#ff3355'; ctx.beginPath(); ctx.arc(cx + side * size * (0.45 + n * 0.3), top - size * (0.25 + n * 0.1), size * 0.04, 0, 7); ctx.fill();
+  }
+  // Kopf-Kuppel
+  ctx.fillStyle = '#4b2a6b';
+  ctx.beginPath(); ctx.ellipse(cx, top + size * 0.35, size * 0.42, size * 0.38, 0, Math.PI, 0); ctx.lineTo(cx + size * 0.42, H + 50); ctx.lineTo(cx - size * 0.42, H + 50); ctx.fill();
+  ctx.fillStyle = 'rgba(180,240,255,.25)';
+  ctx.beginPath(); ctx.ellipse(cx, top + size * 0.2, size * 0.3, size * 0.22, 0, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = '#ff3355';
+  ctx.beginPath(); ctx.arc(cx - size * 0.13, top + size * 0.3, size * 0.05, 0, 7); ctx.arc(cx + size * 0.13, top + size * 0.3, size * 0.05, 0, 7); ctx.fill();
+}
+
+function render() {
+  ctx.clearRect(0, 0, W, H);
+  drawSky();
+  drawGround();
+  if (!game) return;
+  const g = game;
+  const list = [];
+  for (const b of g.blds) list.push({ z: b.z, f: () => drawBuilding(b) });
+  for (const o of g.obs) list.push({ z: o.z, f: () => drawObstacle(o) });
+  for (const it of g.items) list.push({ z: it.z, f: () => drawItem(it) });
+  list.push({ z: 0.01, f: drawPlayer });
+  list.sort((a, b) => b.z - a.z);
+  for (const d of list) d.f();
+  // Partikel
+  for (const q of g.parts) { const p = proj(q.x, q.y, q.z); if (!p) continue; ctx.fillStyle = q.col; ctx.globalAlpha = Math.min(1, q.life * 2); ctx.fillRect(p.x - p.s * 0.08, p.y - p.s * 0.08, p.s * 0.16, p.s * 0.16); }
+  ctx.globalAlpha = 1;
+  // Schockwellen
+  for (const r of g.rings) {
+    ctx.strokeStyle = `rgba(156,200,255,${1 - r.t})`; ctx.lineWidth = 10 * (1 - r.t) + 2;
+    ctx.beginPath(); ctx.ellipse(W / 2, H * 0.75, r.t * W * 1.2, r.t * H * 0.4, 0, 0, 7); ctx.stroke();
+  }
+  drawVillain();
+  if (g.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${g.flash * 1.5})`; ctx.fillRect(0, 0, W, H); }
+  if (g.power > 0 && g.hero.power === 'dash') {
+    const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(25,211,197,.35)');
+    ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  }
+}
+
+// ---------- UI ----------
+const $ = id => document.getElementById(id);
+let toastTimer;
+function toast(txt, col) {
+  const el = $('toast'); el.textContent = txt; el.style.color = col || '#fff'; el.style.opacity = 1;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.style.opacity = 0, 700);
+}
+function showScreen(id) {
+  for (const s of ['menu', 'pause', 'over']) $(s).classList.toggle('hidden', s !== id);
+  const playing = id === null;
+  $('hud').classList.toggle('hidden', !playing && state !== 'pause');
+  $('powerBtn').classList.toggle('hidden', !playing);
+}
+function updateHUD() {
+  $('score').textContent = currentScore().toLocaleString('de-DE');
+  $('coins').textContent = game.coins;
+  const pb = $('powerBtn');
+  const e = game.power > 0 ? 100 : game.energy;
+  pb.style.setProperty('--e', e);
+  pb.style.setProperty('--hc', game.hero.color);
+  pb.classList.toggle('ready', game.energy >= 100 && game.power <= 0);
+  $('powerName').textContent = game.power > 0 ? game.power.toFixed(1) + 's' : game.hero.powerName;
+}
+
+function buildCards() {
+  const wrap = $('cards'); wrap.innerHTML = '';
+  $('bankCoins').textContent = bank.toLocaleString('de-DE');
+  $('bestScore').textContent = best.toLocaleString('de-DE');
+  for (const h of HEROES) {
+    const has = owned.includes(h.id);
+    const card = document.createElement('div');
+    card.className = 'card' + (h.id === selected ? ' sel' : '');
+    card.style.setProperty('--hc', h.color);
+    card.innerHTML = `${has ? '' : `<div class="lock">🔒 <span class="coin"></span>${h.cost}</div>`}
+      <canvas width="360" height="300"></canvas>
+      <div class="arch">${h.arch}</div><h3>${h.name}</h3><p>${h.desc}</p>
+      ${has ? `<button class="btn small ${h.id === selected ? '' : 'alt'}">${h.id === selected ? 'AUSGEWÄHLT' : 'WÄHLEN'}</button>`
+            : `<button class="btn small" ${bank >= h.cost ? '' : 'disabled'}>FREISCHALTEN</button>`}`;
+    const c2 = card.querySelector('canvas').getContext('2d');
+    c2.clearRect(0, 0, 360, 300);
+    drawHeroOn(c2, 180, 270, 120, h, 0.3, {});
+    card.querySelector('button').addEventListener('click', ev => {
+      ev.stopPropagation();
+      if (!has) {
+        if (bank < h.cost) return;
+        bank -= h.cost; owned.push(h.id); store.set('bank', bank); store.set('owned', owned);
+      }
+      selected = h.id; store.set('selected', selected); buildCards();
+    });
+    card.addEventListener('click', () => { if (owned.includes(h.id)) { selected = h.id; store.set('selected', selected); buildCards(); } });
+    wrap.appendChild(card);
+  }
+}
+
+function startGame() { newGame(); state = 'play'; showScreen(null); updateHUD(); }
+function togglePause() {
+  if (state === 'play' && !game.dead) { state = 'pause'; showScreen('pause'); }
+  else if (state === 'pause') { state = 'play'; showScreen(null); }
+}
+$('playBtn').onclick = startGame;
+$('againBtn').onclick = startGame;
+$('heroesBtn').onclick = () => { state = 'menu'; game = null; buildCards(); showScreen('menu'); };
+$('quitBtn').onclick = () => { state = 'menu'; game = null; buildCards(); showScreen('menu'); };
+$('resumeBtn').onclick = togglePause;
+$('pauseBtn').onclick = togglePause;
+$('powerBtn').addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); activatePower(); }, { passive: false });
+$('powerBtn').addEventListener('click', activatePower);
+document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') togglePause(); });
+
+// ---------- Loop ----------
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (state === 'play' && game) { update(dt); updateHUD(); }
+  else if ((state === 'over') && game) update(dt);
+  if (!game) { cam.x = Math.sin(now / 2000) * 0.6; }
+  render();
+  requestAnimationFrame(loop);
+}
+buildCards();
+showScreen('menu');
+requestAnimationFrame(loop);
+
+// Offline-Fähigkeit (nur wenn über https gehostet)
+try {
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+} catch (e) {}
+})();
+</script>
+</body>
+</html>
