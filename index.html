@@ -109,12 +109,8 @@
   <div class="row"><button class="btn" id="againBtn">NOCHMAL</button><button class="btn alt" id="heroesBtn">HELDEN</button></div>
 </div>
 
-<script type="importmap">{ "imports": { "three": "./three.module.min.js" } }</script>
 <script type="module">
-import * as THREE from 'three';
-import { GLTFLoader } from './libs/GLTFLoader.js';
-import * as SkeletonUtils from './libs/SkeletonUtils.js';
-import { MeshoptDecoder } from './libs/meshopt_decoder.module.js';
+import * as THREE from './three.module.min.js';
 (() => {
 'use strict';
 
@@ -991,120 +987,6 @@ function poseHero(H, t, st) {
   H.body.rotation.x = -0.35 * k;
 }
 
-// --- Echte 3D-Figuren (KayKit Adventurers, CC0) ---
-const heroAssets = {};
-let animClips = null, assetsReady = false;
-function rgb2hsv(r, g, b) {
-  r /= 255; g /= 255; b /= 255;
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
-  let h = 0;
-  if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  h = (h * 60 + 360) % 360;
-  return [h, mx ? d / mx : 0, mx];
-}
-function hsv2rgb(h, s, v) {
-  const c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c;
-  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
-  return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
-}
-const isLeather = (h, s, v) => h >= 5 && h <= 40 && s > 0.45 && v < 0.72;
-const RECOLOR = {
-  // Volt: Grün -> Türkis, Leder -> dunkles Petrol
-  volt: (h, s, v) => (h >= 70 && h <= 175 && s > 0.25) ? [176, Math.min(1, s * 1.05), Math.min(1, v * 1.15)]
-    : isLeather(h, s, v) ? [195, 0.45, v * 0.6] : [h, s, v],
-  // Bastion: Rot -> Grün, Leder -> Graphit
-  bastion: (h, s, v) => ((h < 18 || h > 340) && s > 0.45) ? [145, s * 0.9, Math.min(1, v * 1.05)]
-    : isLeather(h, s, v) ? [h, s * 0.15, v * 0.6] : [h, s, v],
-  // Weaver: Grün -> Orange, Leder -> Schwarz
-  weaver: (h, s, v) => (h >= 70 && h <= 175 && s > 0.25) ? [24, 0.9, Math.min(1, v * 1.2)]
-    : isLeather(h, s, v) ? [h, s * 0.2, v * 0.35] : [h, s, v],
-  // Donar: Kleidung kräftiger blau
-  donar: (h, s, v) => (h >= 185 && h <= 245 && s > 0.12) ? [215, Math.min(1, s * 1.7), Math.min(1, v * 1.1)] : [h, s, v],
-};
-function recolorTexture(tex, id) {
-  const img = tex.image, c = document.createElement('canvas');
-  c.width = 512; c.height = 512;
-  const x = c.getContext('2d'); x.drawImage(img, 0, 0, 512, 512);
-  const d = x.getImageData(0, 0, 512, 512), a = d.data, f = RECOLOR[id];
-  for (let i = 0; i < a.length; i += 4) {
-    const [h, s, v] = f(...rgb2hsv(a[i], a[i + 1], a[i + 2]));
-    const rgb = hsv2rgb(h, s, v); a[i] = rgb[0]; a[i + 1] = rgb[1]; a[i + 2] = rgb[2];
-  }
-  x.putImageData(d, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.flipY = false; t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-function flattenRootMotion(clip) {
-  // Bewegung der Hüfte nach vorn/zur Seite entfernen – die Spiellogik bewegt den Helden selbst
-  for (const tr of clip.tracks) {
-    if (!tr.name.endsWith('.position') || !/hips/i.test(tr.name)) continue;
-    const v = tr.values, x0 = v[0], z0 = v[2];
-    for (let i = 0; i < v.length; i += 3) { v[i] = x0; v[i + 2] = z0; }
-  }
-}
-async function loadHeroAssets() {
-  const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-  const load = url => new Promise((res, rej) => loader.load(url, res, undefined, rej));
-  const [anims, ...models] = await Promise.all([load('models/anims.glb'), ...HEROES.map(h => load(`models/${h.id}.glb`))]);
-  animClips = {};
-  for (const c of anims.animations) {
-    if (/^(Dodge|Jump)/.test(c.name)) flattenRootMotion(c);
-    animClips[c.name] = c;
-  }
-  HEROES.forEach((h, i) => {
-    const sc = models[i].scene;
-    let map = null;
-    sc.traverse(o => { if (o.isMesh && !map && o.material.map) map = o.material.map; });
-    const m = new THREE.MeshStandardMaterial({ map: map ? recolorTexture(map, h.id) : null, roughness: 0.6, metalness: h.id === 'bastion' ? 0.3 : 0.05 });
-    sc.traverse(o => { if (o.isMesh) { o.material = m; o.castShadow = true; o.frustumCulled = false; } });
-    const box = new THREE.Box3().setFromObject(sc);
-    heroAssets[h.id] = { scene: sc, scale: 2.1 / Math.max(0.5, box.max.y - box.min.y), minY: box.min.y };
-  });
-  assetsReady = true;
-}
-function makeHeroInstance(id) {
-  const A = heroAssets[id];
-  const model = SkeletonUtils.clone(A.scene);
-  model.scale.setScalar(A.scale);
-  model.position.y = -A.minY * A.scale;
-  model.rotation.y = Math.PI;               // mit dem Rücken zur Kamera
-  const root = new THREE.Group(); root.add(model);
-  const mixer = new THREE.AnimationMixer(model);
-  const actions = {};
-  for (const n in animClips) actions[n] = mixer.clipAction(animClips[n]);
-  return { root, model, mixer, actions, cur: null, id, glb: true, airT: 0, dodgeT: 0, dodgeDir: 0, hitT: 0, lastLane: 1, wasStumble: 0 };
-}
-function playAnim(H, name, once, ts, fade = 0.12) {
-  const a = H.actions[name];
-  if (!a) return;
-  const prev = H.cur ? H.actions[H.cur] : null;
-  a.reset();
-  a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
-  a.clampWhenFinished = once;
-  a.timeScale = ts;
-  a.enabled = true;
-  if (prev && prev !== a) { prev.fadeOut(fade); a.fadeIn(fade); }
-  a.play();
-  H.cur = name;
-}
-function animateHero(H, dt, st) {
-  H.airT = st.air ? H.airT + dt : 0;
-  H.dodgeT = Math.max(0, H.dodgeT - dt);
-  H.hitT = Math.max(0, H.hitT - dt);
-  let want = 'Running_A', once = false, ts = st.runTs || 1;
-  if (st.dead) { want = 'Death_A'; once = true; ts = 1; }
-  else if (st.idle) { want = 'Idle'; ts = 1; }
-  else if (st.swing) { want = 'Jump_Idle'; ts = 1; }
-  else if (st.air) { want = H.airT < 0.28 && st.rising ? 'Jump_Start' : 'Jump_Idle'; once = want === 'Jump_Start'; ts = 1.4; }
-  else if (st.slide) { want = 'Dodge_Forward'; once = true; ts = 0.4 / SLIDE_TIME; }
-  else if (H.hitT > 0) { want = 'Hit_A'; once = true; ts = 1.3; }
-  else if (H.dodgeT > 0) { want = H.dodgeDir < 0 ? 'Dodge_Left' : 'Dodge_Right'; once = true; ts = 1.7; }
-  if (want !== H.cur) playAnim(H, want, once, ts, want === 'Death_A' ? 0.08 : 0.12);
-  else if (!once) H.actions[want].timeScale = ts;
-  H.mixer.update(dt);
-}
-
 // Spieler-Effekte
 let heroModel = null;
 const shieldMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1.25, 2), new THREE.MeshBasicMaterial({ color: '#8affb8', transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -1182,32 +1064,15 @@ function render(dt) {
 
   // Held
   const p = v.p;
-  if (!heroModel || heroModel.id !== v.hero.id || (assetsReady && !heroModel.glb)) {
+  if (!heroModel || heroModel.id !== v.hero.id) {
     if (heroModel) scene.remove(heroModel.root);
-    heroModel = assetsReady ? makeHeroInstance(v.hero.id) : buildHero(v.hero);
-    scene.add(heroModel.root);
+    heroModel = buildHero(v.hero); scene.add(heroModel.root);
   }
+  heroModel.root.visible = !(game && game.dead);
   heroModel.root.position.set(p.x, p.y, 0);
   heroModel.root.rotation.y = game ? (laneX(p.lane ?? 1) - p.x) * -0.08 : 0.0;
   const swinging = game && game.power > 0 && game.hero.power === 'swing';
-  if (heroModel.glb) {
-    const H = heroModel;
-    if (game) {
-      if (p.lane !== H.lastLane) { if (p.onGround && p.slide <= 0) { H.dodgeT = 0.22; H.dodgeDir = p.lane < H.lastLane ? -1 : 1; } H.lastLane = p.lane; }
-      if (game.stumble > H.wasStumble + 1) H.hitT = 0.35;
-      H.wasStumble = game.stumble;
-    } else { H.lastLane = 1; H.wasStumble = 0; }
-    const dashTs = game && game.power > 0 && game.hero.power === 'dash' ? 1.35 : 1;
-    animateHero(H, dt, {
-      dead: game && game.dead, idle: !game, swing: swinging,
-      air: game && !p.onGround, rising: game && p.vy > 0,
-      slide: game && p.slide > 0 && p.onGround,
-      runTs: game ? Math.min(1.5, Math.max(0.95, game.speed / 22)) * dashTs : 1,
-    });
-  } else {
-    heroModel.root.visible = !(game && game.dead);
-    poseHero(heroModel, t, { idle: !game, air: game && !p.onGround, slide: game && p.slide > 0 && p.onGround, swing: swinging });
-  }
+  poseHero(heroModel, t, { idle: !game, air: game && !p.onGround, slide: game && p.slide > 0 && p.onGround, swing: swinging });
 
   // Effekte am Helden
   shieldMesh.visible = !!(game && game.shield > 0 && !game.dead);
@@ -1298,9 +1163,8 @@ function makePortraits() {
   const prevBg = scene.background;
   renderer.setPixelRatio(1); renderer.setSize(360, 300, false);
   for (const h of HEROES) {
-    let H;
-    if (assetsReady) { H = makeHeroInstance(h.id); playAnim(H, 'Idle', false, 1); H.mixer.update(0.5); H.root.rotation.y = Math.PI - 0.45; }
-    else { H = buildHero(h); poseHero(H, 0.3, { idle: true }); H.root.rotation.y = -0.35; }
+    const H = buildHero(h); poseHero(H, 0.3, { idle: true });
+    H.root.rotation.y = -0.35;
     ps.add(H.root);
     renderer.setClearColor(0x000000, 0);
     renderer.render(ps, pc);
@@ -1397,11 +1261,6 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 resize();
-$('playBtn').disabled = true; $('playBtn').textContent = 'LÄDT …';
-loadHeroAssets().catch(e => console.warn('Figuren konnten nicht geladen werden', e)).finally(() => {
-  makePortraits(); buildCards();
-  $('playBtn').disabled = false; $('playBtn').textContent = "LOS GEHT'S";
-});
 makePortraits();
 buildCards();
 showScreen('menu');
