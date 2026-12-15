@@ -799,7 +799,7 @@ function update(dt) {
       mEvent('coins', g.pu.double > 0 ? 2 : 1);
       burst(ix, it.y, 1.2, '#ffd84a', 4);
       g.combo++; g.comboT = 1.6; sfx.coin(g.combo); mEvent('combo', g.combo);
-      if (g.combo % 10 === 0) { g.bonus += g.combo * 5; toast(`KOMBO x${g.combo}  +${g.combo * 5}`, '#ffd84a'); }
+      if (g.combo % 10 === 0) { const cb = Math.min(100, g.combo * 5); g.bonus += cb; toast(`KOMBO x${g.combo}  +${cb}`, '#ffd84a'); }
     } else if (it.type === 'pu') {
       const pu = POWERUPS[it.kind];
       g.pu[it.kind] = pu.time * upgMul('pickup'); mEvent('pickups', 1);
