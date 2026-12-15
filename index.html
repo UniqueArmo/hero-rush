@@ -492,7 +492,7 @@ function newGame() {
     obs: [], items: [], parts: [], blds: [], rings: [],
     pu: { magnet: 0, double: 0, boots: 0, jet: 0 },
     spawnAcc: 0, rows: 0, nextGap: 24, combo: 0, comboT: 0, bonus: 0, mult: scoreMult(), revives: 0, bankedCoins: 0, banked: false, cleanFrom: 0, onRoof: false, lastFree: [0, 1, 2], shake: 0,
-    power: 0, shield: 0, invuln: 0, stumble: 0, flash: 0,
+    power: 0, shield: 0, invuln: 0, bumpGrace: 0, stumble: 0, flash: 0,
     villain: 1.0, // 0 = nah, 1 = weg
     dead: false, deadT: 0
   };
@@ -604,10 +604,10 @@ function jump() { // normaler, vorgemerkter und Kojoten-Sprung nutzen denselben 
   sfx.jump(); mEvent('jumps', 1);
 }
 function bump() {
-  if (game.invuln > 0 || game.power > 0 && game.hero.power !== 'shield') return;
+  if (game.invuln > 0 || game.bumpGrace > 0 || game.power > 0 && game.hero.power !== 'shield') return;
   if (game.shield > 0) { game.shield = 0; game.power = 0; game.invuln = 0.6; toast('Schild gebrochen!', game.hero.color); return; }
   if (game.stumble > 0) { die('Zweimal gestolpert – Dr. Krake hat dich!'); return; }
-  game.stumble = 4; game.invuln = 0.6; game.flash = 0.25; game.shake = 0.35; game.cleanFrom = game.dist; sfx.bump();
+  game.stumble = 4; game.bumpGrace = 0.6; game.flash = 0.25; // Schonfrist nur gegen Doppel-Stolpern, zerschlägt keine Hindernisse game.shake = 0.35; game.cleanFrom = game.dist; sfx.bump();
   toast('Achtung!', '#ff5a5a');
 }
 function activatePower() {
@@ -700,6 +700,7 @@ function update(dt) {
   g.power = Math.max(0, g.power - dt);
   g.shield = Math.max(0, g.shield - dt);
   g.invuln = Math.max(0, g.invuln - dt);
+  g.bumpGrace = Math.max(0, g.bumpGrace - dt);
   if (hadPower && g.power <= 0 && (h.power === 'swing' || h.power === 'dash')) g.invuln = Math.max(g.invuln, h.power === 'swing' ? 1.2 : 0.7); // faire Landung
   g.flash = Math.max(0, g.flash - dt);
   g.stumble = Math.max(0, g.stumble - dt);
