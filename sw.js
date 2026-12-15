@@ -1,6 +1,6 @@
 // Hero Rush – Offline-Cache. Bei Updates VERSION hochzählen.
-const VERSION = 'hero-rush-v4';
-const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './three.module.min.js'];
+const VERSION = 'hero-rush-v5';
+const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './three.module.min.js', './libs/GLTFLoader.js', './libs/BufferGeometryUtils.js', './libs/SkeletonUtils.js', './libs/meshopt_decoder.module.js', './models/anims.glb', './models/volt.glb', './models/bastion.glb', './models/weaver.glb', './models/donar.glb'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
