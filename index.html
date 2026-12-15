@@ -1576,7 +1576,7 @@ const showScene = new THREE.Scene();
 showScene.background = new THREE.Color('#070818');
 showScene.fog = new THREE.Fog('#070818', 9, 26);
 const showCam = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
-showScene.add(new THREE.HemisphereLight('#c9d0ff', '#2a2050', 1.1));
+showScene.add(new THREE.HemisphereLight('#dfe4ff', '#3a3060', 1.7));
 const showFloor = new THREE.Mesh(new THREE.CircleGeometry(30, 48), mat('#14163a', { r: 0.35, m: 0.4 }));
 showFloor.rotation.x = -Math.PI / 2; showScene.add(showFloor);
 const podium = new THREE.Group(); showScene.add(podium);
@@ -1599,7 +1599,7 @@ for (const sx of [-1, 1]) {
   showScene.add(lamp);
   showScene.add(mesh(G_BOX, mat('#1b1d33', { m: 0.8, r: 0.3 }), pos.x, 0.06, pos.z, 0.34, 0.12, 0.34, false));
   const lg = glow('#ffffff', 1.3, 0.9); lg.position.copy(pos).addScaledVector(dir, 0.1); showScene.add(lg);
-  const sp = new THREE.SpotLight('#ffffff', 38, 30, 0.42, 0.6, 2); sp.position.copy(pos); sp.target.position.copy(target);
+  const sp = new THREE.SpotLight('#ffffff', 14, 30, 0.42, 0.6, 2); sp.position.copy(pos); sp.target.position.copy(target);
   showScene.add(sp, sp.target); spots.push(sp);
 }
 // Kulisse: Stadt im Hintergrund, Bodenringe, Sterne
@@ -1639,7 +1639,7 @@ function renderShow(dt) {
     showHero.root.rotation.y = Math.PI + Math.sin(showT * 0.5) * 0.28 * (1 - pose);
     poseHero(showHero, showT, { idle: true, pose });
   }
-  beamMats.forEach((m, i) => { m.opacity = 0.07 + Math.sin(showT * 1.3 + i * 2) * 0.012; });
+  beamMats.forEach((m, i) => { m.opacity = 0.04 + Math.sin(showT * 1.3 + i * 2) * 0.008; });
   renderer.render(showScene, showCam);
   ctx.clearRect(0, 0, W, H);
 }
