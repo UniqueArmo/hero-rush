@@ -1246,6 +1246,18 @@ const M = {
 const busMats = { 48: mat('#f5b818', { m: 0.3, r: 0.45 }), 200: mat('#2a8be0', { m: 0.3, r: 0.45 }), 350: mat('#e0303f', { m: 0.3, r: 0.45 }) };
 const G_RAMP = new THREE.ExtrudeGeometry(new THREE.Shape().moveTo(0, 0).lineTo(4, 0).lineTo(4, 3.1).lineTo(0, 0), { depth: 2, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-1, 0, 0);
 const G_WHEEL = new THREE.CylinderGeometry(0.46, 0.46, 0.32, 18).rotateZ(Math.PI / 2);
+function rrShape(x0, y0, x1, y1, r) {
+  const sh = new THREE.Shape(); sh.moveTo(x0 + r, y0); sh.lineTo(x1 - r, y0); sh.quadraticCurveTo(x1, y0, x1, y0 + r); sh.lineTo(x1, y1 - r); sh.quadraticCurveTo(x1, y1, x1 - r, y1);
+  sh.lineTo(x0 + r, y1); sh.quadraticCurveTo(x0, y1, x0, y1 - r); sh.lineTo(x0, y0 + r); sh.quadraticCurveTo(x0, y0, x0 + r, y0); return sh;
+}
+// Bus-Karosserie: abgerundeter Querschnitt über 12 m Länge, Front bei z = 0, Dach bei y = 3,1
+const G_BUS = new THREE.ExtrudeGeometry(rrShape(-0.88, 0.37, 0.88, 2.98, 0.3), { depth: 11.76, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.12, bevelSegments: 3, curveSegments: 8 }).translate(0, 0, -11.88);
+const G_BUS_WIND = new THREE.ShapeGeometry(rrShape(-0.8, 1.5, 0.8, 2.68, 0.2), 6);
+const G_BUS_SIGN = new THREE.ShapeGeometry(rrShape(-0.6, 2.75, 0.6, 2.92, 0.06), 4);
+const G_HEADLIGHT = new THREE.CircleGeometry(0.14, 22);
+const G_BUMPER = new THREE.CapsuleGeometry(0.1, 1.6, 4, 10).rotateZ(Math.PI / 2);
+const G_ARCH = new THREE.CircleGeometry(0.62, 22, 0, Math.PI);
+M.busWhite = mat('#ffffff', { r: 0.35 }); M.busSign = basic('#ffb030');
 const G_LIGHTBALL = new THREE.SphereGeometry(0.09, 10, 8);
 function makeObstacle(o) {
   const g = new THREE.Group();
@@ -1265,26 +1277,29 @@ function makeObstacle(o) {
     g.add(mesh(G_RAMP, M.yellow));
     const top = mesh(G_BOX, M.hazard, 0, 1.58, -2, 1.6, 0.04, 0.5, false); top.rotation.x = Math.atan2(3.1, 4); g.add(top);
   } else if (o.type === 'bus') {
+    // abgerundete Karosserie (Dach bei 3,1), Fensterband, Front mit Scheibe und Scheinwerfern, Radkästen
     const body = busMats[o.hue] || busMats[48];
-    g.add(mesh(G_BOX, body, 0, 1.68, -o.len / 2, 2.0, 2.86, o.len));
-    g.add(mesh(G_BOX, M.glass, 0, 2.25, -o.len / 2 - 0.3, 2.03, 0.95, o.len - 1.4, false));
-    g.add(mesh(G_BOX, M.glass, 0, 2.15, 0.01, 1.72, 1.05, 0.04, false));
-    g.add(mesh(G_BOX, M.dark, 0, 0.42, 0.03, 2.02, 0.3, 0.12, false));
-    g.add(mesh(G_BOX, mat('#ffffff', { r: 0.3 }), 0, 3.14, -o.len / 2, 1.6, 0.06, o.len * 0.8, false));
-    for (const s of [-0.66, 0.66]) {
-      g.add(mesh(G_BOX, M.light, s, 0.82, 0.03, 0.34, 0.2, 0.04, false));
-      const gl = glow('#fff2b0', 2.2, 0.9); gl.position.set(s, 0.82, 0.3); g.add(gl);
+    g.add(mesh(G_BUS, body));
+    g.add(mesh(G_BOX, M.glass, 0, 2.19, -6.1, 2.024, 0.94, 10.4, false));
+    for (const zz of [-2.9, -5.0, -7.2, -9.3]) g.add(mesh(G_BOX, body, 0, 2.19, zz, 2.04, 0.94, 0.14, false));
+    g.add(mesh(G_BOX, M.busWhite, 0, 1.25, -6, 2.03, 0.13, 11.3, false));
+    g.add(mesh(G_BOX, M.busWhite, 0, 3.1, -6, 1.5, 0.04, 10.6, false));
+    g.add(mesh(G_BUS_WIND, M.glass, 0, 0, 0.006, 1, 1, 1, false));
+    g.add(mesh(G_BUS_SIGN, M.busSign, 0, 0, 0.008, 1, 1, 1, false));
+    g.add(mesh(G_BUMPER, M.dark, 0, 0.44, 0.0, 1, 1, 1, false));
+    for (const s of [-0.62, 0.62]) {
+      g.add(mesh(G_HEADLIGHT, M.light, s, 0.9, 0.008, 1, 1, 1, false));
+      const gl = glow('#fff2b0', 1.8, 0.8); gl.position.set(s, 0.9, 0.3); g.add(gl);
     }
-    g.add(mesh(G_BOX, basic('#ffb030'), 0, 2.93, 0.02, 1.2, 0.2, 0.04, false));
-    g.add(mesh(G_BOX, mat('#ffffff', { r: 0.4 }), 0, 1.25, -o.len / 2, 2.04, 0.14, o.len - 0.3, false));
-    g.add(mesh(G_BOX, M.dark, 0, 3.3, -o.len * 0.3, 1.2, 0.3, 2.2, false));
-    for (const zz of [-2.2, -o.len + 2.4]) for (const s of [-1, 1]) g.add(mesh(G_WHEEL, M.tire, s * 0.98, 0.46, zz, 1, 1, 1, false));
+    for (const zz of [-2.2, -o.len + 2.4]) for (const s of [-1, 1]) {
+      const arch = mesh(G_ARCH, M.dark, s * 1.006, 0.46, zz, 1, 1, 1, false); arch.rotation.y = s * Math.PI / 2; g.add(arch);
+      g.add(mesh(G_WHEEL, M.tire, s * 0.9, 0.46, zz, 1, 1, 1, false));
+    }
   }
   return g;
 }
 function placeObstacle(o, g) {
   g.position.set(laneX(o.lane), 0, -(o.type === 'bus' || o.type === 'ramp' ? o.z : o.z + o.len / 2));
-  if (o.type === 'barrier') g.userData.lt.material = (Math.floor(game ? game.t * 3 : 0) % 2) ? M.warn : M.dark;
 }
 
 // --- Münzen, Energie, Power-ups ---
@@ -1505,7 +1520,7 @@ function poseHero(H, t, st) {
   }
   // Vorwärtsrolle statt Ducken: einkugeln und einmal komplett nach vorn drehen
   H.slideK += ((st.slide ? 1 : 0) - H.slideK) * 0.45;
-  const k = H.slideK, sc = 1 - 0.4 * k, baseY = H.body.position.y;
+  const k = H.slideK, sc = 1 - 0.25 * k, baseY = H.body.position.y;
   H.body.scale.setScalar(sc);
   let ang = 0;
   if (st.slide) {
@@ -1517,7 +1532,7 @@ function poseHero(H, t, st) {
   }
   const c = 1.15 * sc * k;
   H.body.rotation.x = ang;
-  H.body.position.y = baseY * (1 - k) + c - c * Math.cos(ang) - (st.slide ? 0.28 * k : 0);
+  H.body.position.y = baseY * (1 - k) + c - c * Math.cos(ang) - (st.slide ? 0.2 * k : 0);
   H.body.position.z = -c * Math.sin(ang);
 }
 
