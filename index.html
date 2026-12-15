@@ -111,7 +111,10 @@
   #powerBtn.ready { color:#0d1030; animation:ready 1.4s ease-in-out infinite; }
   #powerBtn.ready span { background:var(--hc,#19d3c5); }
   @keyframes ready { 50% { transform:scale(1.05); } }
-  #toast { position:fixed; top:calc(var(--safe-t) + 21%); left:50%; transform:translateX(-50%); max-width:calc(100% - 32px); padding:7px var(--s4); border-radius:var(--r-pill); background:rgba(8,10,34,.78); font-size:var(--fs-lg); font-weight:800; z-index:6; pointer-events:none; opacity:0; transition:opacity .18s; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #toast { position:fixed; top:calc(var(--safe-t) + 168px); left:50%; transform:translateX(-50%); max-width:calc(100% - 32px); padding:7px var(--s4); border-radius:var(--r-pill); background:rgba(8,10,34,.78); font-size:var(--fs-lg); font-weight:800; z-index:6; pointer-events:none; opacity:0; transition:opacity .18s; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  #tut { position:fixed; left:50%; bottom:calc(var(--safe-b) + 118px); transform:translateX(-50%); width:max-content; max-width:calc(100% - 32px); min-height:44px; padding:var(--s2) var(--s4); border-radius:var(--r-pill); background:rgba(8,10,34,.78); display:flex; align-items:center; gap:var(--s2); font-size:var(--fs-md); font-weight:700; z-index:6; pointer-events:none; animation:screenIn .18s ease-out; }
+  #tut .ic { color:var(--gold); }
 
   /* ---------- Game Over / Pause ---------- */
   .over-msg { font-size:var(--fs-md); color:var(--muted); font-weight:700; text-align:center; }
@@ -187,6 +190,9 @@
   <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M6.5 5v7a5.5 5.5 0 0 0 11 0V5" fill="none" stroke="currentColor" stroke-width="4.2"/><path d="M4.4 3.5h4.2v3.2H4.4zM15.4 3.5h4.2v3.2h-4.2z" fill="#fff"/></symbol>
   <symbol id="i-double" viewBox="0 0 24 24"><path d="M3.5 9l5 6M8.5 9l-5 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M12.5 10.2a3.6 3.6 0 1 1 6.4 2.3l-6 5.5h7.3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-boots" viewBox="0 0 24 24"><path d="M12 3.5 19 11.5h-4.2V20H9.2v-8.5H5z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-swipe-h" viewBox="0 0 24 24"><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-swipe-up" viewBox="0 0 24 24"><path d="M12 20V4M7 9l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-swipe-down" viewBox="0 0 24 24"><path d="M12 4v16M7 15l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-jet" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="6" height="11" rx="2.2" fill="currentColor"/><rect x="13.5" y="3.5" width="6" height="11" rx="2.2" fill="currentColor"/><path d="M5.5 16h4l-2 5.5zM14.5 16h4l-2 5.5z" fill="#ffe14d"/></symbol>
 </svg>
 <canvas id="gl"></canvas>
@@ -208,6 +214,7 @@
 </div>
 <button id="powerBtn" class="hidden" aria-label="Superkraft"><svg class="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45"/><circle id="powerRing" cx="50" cy="50" r="45" pathLength="100"/></svg><span><svg class="ic"><use href="#i-bolt"/></svg><em id="powerName">Kraft</em></span></button>
 <div id="toast"></div>
+<div id="tut" class="hidden"><svg class="ic"><use id="tutIcon" href="#i-swipe-h"/></svg><span id="tutText"></span></div>
 
 <!-- Menu -->
 <div class="screen" id="menu">
@@ -552,6 +559,7 @@ function spawnRow(z) {
 // ---------- Eingabe ----------
 function move(dir) {
   if (state !== 'play' || game.dead) return;
+  tutEvent(dir === 'left' || dir === 'right' ? 'side' : dir); // Ersttutorial
   const p = game.p;
   if (dir === 'left' || dir === 'right') {
     const target = p.lane + (dir === 'left' ? -1 : 1);
@@ -581,6 +589,7 @@ function bump() {
 }
 function activatePower() {
   if (state !== 'play' || game.dead || game.energy < 100 || game.power > 0) return;
+  tutEvent('power'); // Ersttutorial
   game.energy = 0;
   const h = game.hero;
   const pm = upgMul('power');
@@ -1740,8 +1749,28 @@ function toast(txt, col) {
   const el = $('toast'); el.textContent = txt; el.style.color = col || '#fff'; el.style.opacity = 1;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.style.opacity = 0, 700);
 }
+// Ersttutorial: vier Hinweise nacheinander; jeder verschwindet, sobald die Geste einmal ausgeführt wurde
+const TUT = [
+  ['side', 'i-swipe-h', 'Seitlich wischen: Spur wechseln'],
+  ['up', 'i-swipe-up', 'Hoch wischen: springen'],
+  ['down', 'i-swipe-down', 'Runter wischen: rollen'],
+  ['power', 'i-bolt', 'Doppelt tippen: Superkraft'],
+];
+let tutStep = Math.min(TUT.length, storedNum('tut')), tutShown = -1;
+function tutShow() {
+  const t = TUT[tutStep];
+  const idx = t && state === 'play' && game && !game.dead && (t[0] !== 'power' || game.energy >= 100) ? tutStep : -1;
+  if (idx === tutShown) return;
+  tutShown = idx;
+  $('tut').classList.toggle('hidden', idx < 0);
+  if (idx >= 0) { $('tutIcon').setAttribute('href', '#' + t[1]); $('tutText').textContent = t[2]; }
+}
+function tutEvent(kind) {
+  if (tutStep < TUT.length && TUT[tutStep][0] === kind) { tutStep++; store.set('tut', tutStep); tutShow(); }
+}
 function showScreen(id) {
   for (const s of ['menu', 'pause', 'over', 'show', 'panel']) $(s).classList.toggle('hidden', s !== id);
+  tutShow();
   const playing = id === null;
   $('hud').classList.toggle('hidden', !playing && state !== 'pause');
   $('powerBtn').classList.toggle('hidden', !playing);
@@ -1759,6 +1788,7 @@ function updateHUD() {
   if (g.hero.id !== u.hid) { u.hid = g.hero.id; pb.style.setProperty('--hc', g.hero.color); }
   const ready = g.energy >= 100 && g.power <= 0, act = g.power > 0;
   if (ready !== u.rdy) { u.rdy = ready; pb.classList.toggle('ready', ready); }
+  if (tutStep < TUT.length) tutShow();
   if (act !== u.act) { u.act = act; pb.classList.toggle('active', act); }
   const mt = g.mult > 1 ? '×' + g.mult : '';
   if (mt !== u.mt) { u.mt = mt; $('mult').textContent = mt; }
