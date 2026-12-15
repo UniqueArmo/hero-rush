@@ -334,7 +334,17 @@ const MISSION_POOL = [
 let mdone = storedNum('mdone');
 let missions = store.get('missions', []);
 if (!Array.isArray(missions)) missions = [];
-missions = missions.filter(m => m && MISSION_POOL.some(q => q.type === m.type) && Number.isFinite(m.target) && Number.isFinite(m.progress) && Number.isFinite(m.reward)).slice(0, 3);
+{ // nur gültige, eindeutige, noch offene Missionen übernehmen; Belohnung aus der Stufe ableiten
+  const seen = new Set();
+  missions = missions.filter(m => {
+    if (!m || typeof m !== 'object') return false;
+    const q = MISSION_POOL.find(x => x.type === m.type), tier = q ? q.targets.indexOf(m.target) : -1;
+    if (tier < 0 || seen.has(m.type) || m.done) return false;
+    if (!Number.isFinite(m.progress) || m.progress < 0 || m.progress >= m.target) return false;
+    seen.add(m.type); m.reward = [80, 150, 250][tier]; m.done = false; m.progress = Math.floor(m.progress);
+    return true;
+  }).slice(0, 3);
+}
 function newMission() {
   const free = MISSION_POOL.filter(q => !missions.some(m => m.type === q.type));
   const q = free[Math.floor(Math.random() * free.length)];
@@ -376,7 +386,7 @@ const upgMul = id => 1 + upgLvl(id) * UPGRADES.find(u => u.id === id).step;
 
 // ---------- Grafik-Qualität ----------
 const GFX_LABEL = { auto: 'Auto', 2: 'Hoch', 1: 'Mittel', 0: 'Niedrig' };
-let gfxMode = String(store.get('gfx', 'auto')); if (!(gfxMode in GFX_LABEL)) gfxMode = 'auto';
+let gfxMode = String(store.get('gfx', 'auto')); if (!Object.prototype.hasOwnProperty.call(GFX_LABEL, gfxMode)) gfxMode = 'auto';
 let gfxAuto = store.get('gfxAuto', 2); if (![0, 1, 2].includes(gfxAuto)) gfxAuto = 2;
 const gfxLevel = () => gfxMode === 'auto' ? gfxAuto : Number(gfxMode);
 
@@ -640,10 +650,11 @@ let mouse = null;
 cv.addEventListener('mousedown', e => { mouse = { x: e.clientX, y: e.clientY, done: false }; });
 cv.addEventListener('mousemove', e => {
   if (!mouse || mouse.done) return;
+  if (!e.buttons) { mouse = null; return; }
   const dx = e.clientX - mouse.x, dy = e.clientY - mouse.y;
   if (Math.max(Math.abs(dx), Math.abs(dy)) > 30) { mouse.done = true; if (Math.abs(dx) > Math.abs(dy)) move(dx < 0 ? 'left' : 'right'); else move(dy < 0 ? 'up' : 'down'); }
 });
-cv.addEventListener('mouseup', () => { mouse = null; });
+window.addEventListener('mouseup', () => { mouse = null; });
 cv.addEventListener('dblclick', activatePower);
 
 window.addEventListener('keydown', e => {
@@ -1161,6 +1172,8 @@ const shopFrameMat = mat('#22243a', { r: 0.6 }), tankMat = mat('#6a5a50', { r: 0
 const awningMats = {};
 function awningMat(i) { return awningMats[i] || (awningMats[i] = mat(['#b02a6a', '#1f8fa0', '#b08a1f', '#5a3fb0', '#2f9a5a'][i], { r: 0.8 })); }
 const neonColors = ['#ff3fa4', '#3ff7ff', '#ffe14d', '#8a5bff', '#56ff8a'];
+const G_TANK = new THREE.CylinderGeometry(0.7, 0.7, 1.3, 12);
+const heroCache = { run: {}, show: {} };
 function makeBuilding(b) {
   if (b.vis === undefined) b.vis = { t: Math.min(2, Math.floor(b.h / 8)), c: Math.floor(Math.random() * BLD_COLORS.length), neon: Math.random() < 0.3, ac: Math.random() < 0.5, nc: Math.floor(Math.random() * neonColors.length) };
   const f = facadeMat(b.vis.t, b.vis.c);
@@ -1186,7 +1199,7 @@ function makeBuilding(b) {
     g.add(mesh(G_BOX, lampPoleMat, -b.side * 0.8, b.h + 1.8, b.depth * 0.2, 0.07, 3.4, 0.07, false));
     const rg = glow('#ff3030', 1.4, 0.9); rg.position.set(-b.side * 0.8, b.h + 3.5, b.depth * 0.2); g.add(rg);
   }
-  if (b.vis.tank) g.add(mesh(new THREE.CylinderGeometry(0.7, 0.7, 1.3, 12), tankMat, -b.side * 1.2, b.h + 1.0, -b.depth * 0.15, 1, 1, 1, false));
+  if (b.vis.tank) g.add(mesh(G_TANK, tankMat, -b.side * 1.2, b.h + 1.0, -b.depth * 0.15, 1, 1, 1, false));
   return g;
 }
 function placeBuilding(b, g) {
@@ -1591,7 +1604,7 @@ function render(dt) {
   const p = v.p;
   if (!heroModel || heroModel.id !== v.hero.id) {
     if (heroModel) scene.remove(heroModel.root);
-    heroModel = buildHero(v.hero); scene.add(heroModel.root);
+    heroModel = heroCache.run[v.hero.id] || (heroCache.run[v.hero.id] = buildHero(v.hero)); scene.add(heroModel.root);
   }
   heroModel.root.visible = !(game && game.dead);
   heroModel.root.position.set(p.x, p.y, 0);
@@ -1732,7 +1745,7 @@ let showIdx = 0, showHero = null, showT = 0;
 function setShowHero() {
   const h = HEROES[showIdx];
   if (showHero) showScene.remove(showHero.root);
-  showHero = buildHero(h); showHero.root.position.y = 0.38; showHero.root.rotation.y = Math.PI; showT = 0;
+  showHero = heroCache.show[h.id] || (heroCache.show[h.id] = buildHero(h)); showHero.root.position.y = 0.38; showHero.root.rotation.y = Math.PI; showT = 0;
   showHero.root.traverse(o => { o.castShadow = false; });
   showScene.add(showHero.root);
   const c = new THREE.Color(h.color), soft = c.clone().lerp(new THREE.Color('#ffffff'), 0.55);
@@ -1885,7 +1898,9 @@ $('panelBody').addEventListener('click', e => {
   const b = e.target.closest('[data-upg]');
   if (!b) return;
   const id = b.dataset.upg, l = upgLvl(id), cost = UPG_COST[l];
-  if (l >= 5 || bank < cost) return;
+  const nowMs = performance.now();
+  if (l >= 5 || bank < cost || nowMs - (renderPanel.lastBuy || 0) < 450) return;
+  renderPanel.lastBuy = nowMs;
   bank -= cost; upg[id] = l + 1; store.set('bank', bank); store.set('upg', upg);
   sfx.init(); sfx.unlock(); renderPanel();
 });
@@ -1937,7 +1952,7 @@ $('showAct').onclick = () => {
 }
 
 let runDoneBefore = [];
-function startGame() { runDoneBefore = missions.filter(m => m.done); sfx.init(); sfx.stopMusic(); sfx.startMusic(); newGame(); state = 'play'; showScreen(null); updateHUD(); }
+function startGame() { refreshMissions(); runDoneBefore = missions.filter(m => m.done); sfx.init(); sfx.stopMusic(); sfx.startMusic(); newGame(); state = 'play'; showScreen(null); updateHUD(); }
 function togglePause() {
   if (state === 'play' && !game.dead) { state = 'pause'; showScreen('pause'); sfx.stopMusic(); }
   else if (state === 'pause') { state = 'play'; showScreen(null); sfx.init(); sfx.startMusic(); }
@@ -1959,11 +1974,13 @@ $('pauseBtn').onclick = togglePause;
 $('powerBtn').addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); activatePower(); }, { passive: false });
 $('powerBtn').addEventListener('click', activatePower);
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (b) b.blur(); });
+glCanvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (state === 'play') togglePause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') togglePause(); });
 
 // ---------- Loop ----------
 let last = performance.now(), slowT = 0;
 function loop(now) {
+  requestAnimationFrame(loop); // zuerst: ein Fehler weiter unten stoppt die Schleife nicht
   const rawDt = (now - last) / 1000;
   const dt = Math.min(0.05, rawDt); last = now;
   // Auto-Grafik: bei dauerhaft unter ~27 Bildern/s eine Stufe herunterschalten
@@ -1980,7 +1997,6 @@ function loop(now) {
   else if ((state === 'over') && game) update(dt);
   if (!game) { cam.x = Math.sin(now / 2500) * 0.5; cam.y = 3.4; }
   render(dt);
-  requestAnimationFrame(loop);
 }
 resize();
 applyGfx();
