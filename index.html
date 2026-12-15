@@ -63,7 +63,9 @@
   .title { margin:0; font-size:var(--fs-xl); font-weight:900; }
 
   /* Menü: Wortmarke oben, Stadt und Held in der Mitte frei, Bedienung unten */
-  #menu { justify-content:flex-start; background:linear-gradient(180deg, rgba(9,11,36,.62) 0%, rgba(9,11,36,.1) 30%, rgba(9,11,36,0) 44%, rgba(9,11,36,.9) 70%); }
+  #menu { justify-content:flex-start; background:linear-gradient(180deg, rgba(9,11,36,.62) 0%, rgba(9,11,36,.1) 30%, rgba(9,11,36,0) 44%); }
+  .menu-stack { position:relative; z-index:0; }
+  .menu-stack::before { content:''; position:absolute; z-index:-1; left:50%; width:100vw; transform:translateX(-50%); top:-72px; bottom:calc(-16px - var(--safe-b)); background:linear-gradient(180deg, rgba(9,11,36,0), rgba(9,11,36,.94) 72px); }
   .menu-top { width:100%; display:flex; justify-content:space-between; gap:var(--s2); }
   .logo { display:flex; flex-direction:column; align-items:flex-start; font-size:clamp(46px, 15.5vw, 70px); font-weight:900; font-style:italic; line-height:.84; letter-spacing:-.01em; margin-top:var(--s2); }
   .logo span { background:linear-gradient(180deg,#fff 35%,#ffe7a3); -webkit-background-clip:text; background-clip:text; color:transparent; padding:0 .08em; }
@@ -108,13 +110,15 @@
   #powerBtn .ic { width:26px; height:26px; }
   #powerBtn em { font-style:normal; font-size:11px; font-weight:800; line-height:1.1; font-variant-numeric:tabular-nums; }
   #powerBtn.active { color:var(--hc,#19d3c5); }
-  #powerBtn.ready { color:#0d1030; animation:ready 1.4s ease-in-out infinite; }
+  #powerBtn.ready { color:#0d1030; box-shadow:0 0 0 3px #fff; animation:ready .45s ease-out 1; }
   #powerBtn.ready span { background:var(--hc,#19d3c5); }
-  @keyframes ready { 50% { transform:scale(1.05); } }
+  @keyframes ready { 40% { transform:scale(1.12); } }
   #toast { position:fixed; top:calc(var(--safe-t) + 168px); left:50%; transform:translateX(-50%); max-width:calc(100% - 32px); padding:7px var(--s4); border-radius:var(--r-pill); background:rgba(8,10,34,.78); font-size:var(--fs-lg); font-weight:800; z-index:6; pointer-events:none; opacity:0; transition:opacity .18s; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
   #tut { position:fixed; left:50%; bottom:calc(var(--safe-b) + 118px); transform:translateX(-50%); width:max-content; max-width:calc(100% - 32px); min-height:44px; padding:var(--s2) var(--s4); border-radius:var(--r-pill); background:rgba(8,10,34,.78); display:flex; align-items:center; gap:var(--s2); font-size:var(--fs-md); font-weight:700; z-index:6; pointer-events:none; animation:screenIn .18s ease-out; }
   #tut .ic { color:var(--gold); }
+
+  #count { position:fixed; left:50%; top:44%; width:128px; height:128px; margin:-64px 0 0 -64px; border-radius:50%; background:rgba(8,10,34,.7); display:flex; align-items:center; justify-content:center; font-size:72px; font-weight:900; font-variant-numeric:tabular-nums; z-index:6; pointer-events:none; }
 
   /* ---------- Game Over / Pause ---------- */
   .over-msg { font-size:var(--fs-md); color:var(--muted); font-weight:700; text-align:center; }
@@ -214,6 +218,7 @@
 </div>
 <button id="powerBtn" class="hidden" aria-label="Superkraft"><svg class="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45"/><circle id="powerRing" cx="50" cy="50" r="45" pathLength="100"/></svg><span><svg class="ic"><use href="#i-bolt"/></svg><em id="powerName">Kraft</em></span></button>
 <div id="toast"></div>
+<div id="count" class="hidden"></div>
 <div id="tut" class="hidden"><svg class="ic"><use id="tutIcon" href="#i-swipe-h"/></svg><span id="tutText"></span></div>
 
 <!-- Menu -->
@@ -1953,9 +1958,22 @@ $('showAct').onclick = () => {
 
 let runDoneBefore = [];
 function startGame() { refreshMissions(); runDoneBefore = missions.filter(m => m.done); sfx.init(); sfx.stopMusic(); sfx.startMusic(); newGame(); state = 'play'; showScreen(null); updateHUD(); }
+// Nach "Weiter" läuft erst ein Countdown 3 – 2 – 1; solange bleibt der Zustand 'pause' (keine Eingaben ans Spiel)
+let resumeTimer = null;
+function stopCountdown() { clearTimeout(resumeTimer); resumeTimer = null; $('count').classList.add('hidden'); }
 function togglePause() {
   if (state === 'play' && !game.dead) { state = 'pause'; showScreen('pause'); sfx.stopMusic(); }
-  else if (state === 'pause') { state = 'play'; showScreen(null); sfx.init(); sfx.startMusic(); }
+  else if (state === 'pause' && resumeTimer) { stopCountdown(); showScreen('pause'); } // erneutes Pausieren bricht den Countdown ab
+  else if (state === 'pause') {
+    showScreen(null); sfx.init();
+    let n = 3;
+    const tick = () => {
+      if (n === 0) { stopCountdown(); if (state === 'pause') { state = 'play'; sfx.startMusic(); tutShow(); } return; }
+      $('count').textContent = n--; $('count').classList.remove('hidden');
+      resumeTimer = setTimeout(tick, 600);
+    };
+    tick();
+  }
 }
 function updateMuteBtn() {
   $('muteBtn').classList.toggle('muted', sfx.muted);
@@ -1968,14 +1986,14 @@ $('playBtn').onclick = startGame;
 $('againBtn').onclick = startGame;
 $('overMenuBtn').onclick = () => { sfx.stopMusic(); state = 'menu'; game = null; buildCards(); showScreen('menu'); };
 $('heroesBtn').onclick = () => { sfx.stopMusic(); game = null; buildCards(); openShow(); };
-$('quitBtn').onclick = () => { sfx.stopMusic(); bankRun(); state = 'menu'; game = null; buildCards(); showScreen('menu'); };
+$('quitBtn').onclick = () => { stopCountdown(); sfx.stopMusic(); bankRun(); state = 'menu'; game = null; buildCards(); showScreen('menu'); };
 $('resumeBtn').onclick = togglePause;
 $('pauseBtn').onclick = togglePause;
 $('powerBtn').addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); activatePower(); }, { passive: false });
 $('powerBtn').addEventListener('click', activatePower);
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (b) b.blur(); });
 glCanvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (state === 'play') togglePause(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') togglePause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && (state === 'play' || resumeTimer)) togglePause(); });
 
 // ---------- Loop ----------
 let last = performance.now(), slowT = 0;
