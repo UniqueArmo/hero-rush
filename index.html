@@ -483,7 +483,7 @@ function newGame() {
   const hero = HEROES.find(h => h.id === selected);
   game = {
     hero, t: 0, dist: 0, speed: 20, coins: 0, energy: 0,
-    p: { lane: 1, x: 0, y: 0, vy: 0, slide: 0, slideQueued: false, onGround: true },
+    p: { lane: 1, x: 0, y: 0, vy: 0, slide: 0, slideQueued: false, onGround: true, jumpBuf: 0, coyote: 0 },
     obs: [], items: [], parts: [], blds: [], rings: [],
     pu: { magnet: 0, double: 0, boots: 0, jet: 0 },
     spawnAcc: 0, rows: 0, nextGap: 24, combo: 0, comboT: 0, bonus: 0, mult: scoreMult(), revives: 0, bankedCoins: 0, banked: false, cleanFrom: 0, onRoof: false, lastFree: [0, 1, 2], shake: 0,
@@ -581,14 +581,22 @@ function move(dir) {
     if (blocked) { bump(); return; }
     p.lane = target;
   } else if (dir === 'up') {
-    if (p.onGround) { p.vy = game.pu.boots > 0 ? 15.5 : JUMP_V; p.onGround = false; p.slide = 0; p.slideQueued = false; sfx.jump(); mEvent('jumps', 1); }
+    const flying = game.pu.jet > 0 || game.power > 0 && game.hero.power === 'swing';
+    if (p.onGround || p.coyote > 0 && !flying) jump(); // Kojoten-Zeit: kurz nach der Dachkante noch abspringen
+    else if (!flying) { p.jumpBuf = 0.12; p.slideQueued = false; } // Sprungpuffer: Sprung für die Landung vormerken
   } else if (dir === 'down') {
+    if (!p.onGround) p.jumpBuf = 0; // die letzte Eingabe gewinnt
     // Ducken hat eine feste Dauer und lässt sich nicht verlängern oder halten
     if (p.slide > 0 || p.slideQueued) return;
     if (!p.onGround) { p.vy = -24; p.slideQueued = true; } // in der Luft: schnell runter, dann ducken
     else p.slide = SLIDE_TIME;
     sfx.slide(); mEvent('rolls', 1);
   }
+}
+function jump() { // normaler, vorgemerkter und Kojoten-Sprung nutzen denselben Code
+  const p = game.p;
+  p.vy = game.pu.boots > 0 ? 15.5 : JUMP_V; p.onGround = false; p.slide = 0; p.slideQueued = false; p.jumpBuf = 0; p.coyote = 0;
+  sfx.jump(); mEvent('jumps', 1);
 }
 function bump() {
   if (game.invuln > 0 || game.power > 0 && game.hero.power !== 'shield') return;
@@ -691,6 +699,7 @@ function update(dt) {
   g.flash = Math.max(0, g.flash - dt);
   g.stumble = Math.max(0, g.stumble - dt);
   g.comboT = Math.max(0, g.comboT - dt); if (g.comboT <= 0) g.combo = 0;
+  p.jumpBuf = Math.max(0, p.jumpBuf - dt); p.coyote = Math.max(0, p.coyote - dt);
   const hadJet = g.pu.jet > 0;
   for (const k in g.pu) g.pu[k] = Math.max(0, g.pu[k] - dt);
   if (hadJet && g.pu.jet <= 0) g.invuln = Math.max(g.invuln, 1.2); // sichere Landung
@@ -700,9 +709,9 @@ function update(dt) {
   p.x += (laneX(p.lane) - p.x) * Math.min(1, dt * 16);
   const swinging = g.power > 0 && h.power === 'swing';
   if (g.pu.jet > 0) {
-    p.y += (5.2 - p.y) * Math.min(1, dt * 5); p.vy = 0; p.onGround = false; p.slide = 0; p.slideQueued = false;
+    p.y += (5.2 - p.y) * Math.min(1, dt * 5); p.vy = 0; p.onGround = false; p.slide = 0; p.slideQueued = false; p.jumpBuf = 0; p.coyote = 0;
   } else if (swinging) {
-    p.y += (4.4 - p.y) * Math.min(1, dt * 6); p.vy = 0; p.onGround = false; p.slide = 0; p.slideQueued = false;
+    p.y += (4.4 - p.y) * Math.min(1, dt * 6); p.vy = 0; p.onGround = false; p.slide = 0; p.slideQueued = false; p.jumpBuf = 0; p.coyote = 0;
   } else {
     // Boden unter dem Helden: Strecke (0) oder Busdach, wenn er schon darüber ist
     const lane = Math.round(p.x / LANE_W) + 1;
@@ -711,13 +720,16 @@ function update(dt) {
       if (o.type === 'bus' && !o.gone && o.lane === lane && o.z < 0.45 && o.z + o.len > -0.45 && p.y >= o.h - 0.3) floor = Math.max(floor, o.h);
       if (o.type === 'ramp' && !o.gone && o.lane === lane && o.z < 0.45 && o.z + o.len > -0.45) { rampFloor = Math.max(rampFloor, o.h * Math.min(1, Math.max(0, (0.5 - o.z) / (o.len - 1)))); floor = Math.max(floor, rampFloor); }
     }
-    if (p.onGround && p.y > floor + 0.01) p.onGround = false; // vom Bus heruntergelaufen
+    if (p.onGround && p.y > floor + 0.01) { p.onGround = false; p.coyote = 0.10; } // vom Bus heruntergelaufen
     if (!p.onGround) {
       p.vy -= G * dt; p.y += p.vy * dt;
       if (p.y < rampFloor) p.y = rampFloor; // nie unter die Rampenfläche
       if (p.y <= floor && p.vy <= 0) {
         p.y = floor; p.vy = 0; p.onGround = true;
-        if (p.slideQueued) { p.slideQueued = false; p.slide = SLIDE_TIME; }
+        if (p.jumpBuf > 0) { // vorgemerkter Sprung: im selben Update wieder abspringen
+          if (floor > 2.9 && !g.onRoof) mEvent('roofs', 1); // Dachberührung zählt trotzdem
+          jump();
+        } else if (p.slideQueued) { p.slideQueued = false; p.slide = SLIDE_TIME; }
       }
     } else p.y = floor;
   }
@@ -856,7 +868,7 @@ function revive() {
   bank -= cost; store.set('bank', bank);
   g.revives++; g.dead = false; g.deadT = 0; g.banked = false; g.stumble = 0; g.villain = 1; g.flash = 0.3;
   for (const o of g.obs) if (o.z < 45) o.gone = true;
-  g.p.y = 0; g.p.vy = 0; g.p.onGround = true; g.p.slide = 0; g.p.slideQueued = false;
+  g.p.y = 0; g.p.vy = 0; g.p.onGround = true; g.p.slide = 0; g.p.slideQueued = false; g.p.jumpBuf = 0; g.p.coyote = 0;
   g.invuln = 2.5; g.cleanFrom = g.dist;
   state = 'play'; showScreen(null); sfx.init(); sfx.startMusic();
   toast("WEITER GEHT'S!", g.hero.color);
