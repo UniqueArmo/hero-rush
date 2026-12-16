@@ -264,6 +264,39 @@
   .abadge.t3 { background:radial-gradient(circle at 35% 30%, #fff3b0, #ffd84a 60%, #c99a0b); box-shadow:none; }
   .rank { align-self:flex-start; margin:var(--s3) 0 0 .2em; min-height:32px; padding:0 var(--s3) 0 6px; border:0; border-radius:var(--r-pill); background:rgba(8,10,34,.55); color:var(--text); font-size:var(--fs-sm); font-weight:800; display:inline-flex; align-items:center; gap:6px; }
   .rank .rbadge { width:11px; height:11px; margin:0 4px 0 6px; border-radius:3px; transform:rotate(45deg); background:linear-gradient(135deg, #ffe58a, #ff8a1f); }
+  /* Weltreise: Ankunfts-Banner, Reise-Leiste, Weltkarte */
+  .menu-pills { align-self:stretch; display:flex; gap:var(--s2); flex-wrap:wrap; margin:var(--s3) 0 0 .2em; }
+  .menu-pills .rank { margin:0; }
+  #mapBtn { padding:0 var(--s3) 0 10px; }
+  #mapBtn .ic { color:#7fe6ff; }
+  #wban { position:fixed; left:50%; top:calc(var(--safe-t) + 132px); transform:translateX(-50%); z-index:6; pointer-events:none; min-width:200px; max-width:calc(100% - 32px); padding:10px var(--s5) 12px; border-radius:var(--r-lg); background:rgba(8,10,34,.78); box-shadow:inset 0 0 0 1px var(--line); display:flex; flex-direction:column; align-items:center; text-align:center; opacity:0; transition:opacity .35s; }
+  #wban.on { opacity:1; }
+  #wban small { font-size:var(--fs-xs); font-weight:800; color:var(--muted); letter-spacing:.08em; text-transform:uppercase; }
+  #wban b { font-size:26px; font-weight:900; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
+  #wban em { font-style:normal; font-size:var(--fs-sm); font-weight:700; color:#7fe6ff; font-variant-numeric:tabular-nums; }
+  #trip { position:fixed; left:calc(var(--safe-l) + 14px); bottom:calc(var(--safe-b) + 22px); width:min(150px, 40vw); z-index:5; pointer-events:none; padding:6px 10px 8px; border-radius:var(--r-sm); background:rgba(8,10,34,.5); }
+  .trip-line { display:flex; align-items:baseline; justify-content:space-between; gap:6px; font-size:11px; font-weight:800; line-height:1.2; }
+  .trip-line span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:rgba(255,255,255,.85); }
+  .trip-line em { font-style:normal; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #trip .bar { height:4px; margin-top:5px; }
+  #trip .bar i { background:#7fe6ff; transition:width .3s linear; }
+  .over-world { display:flex; align-items:center; gap:6px; margin-top:-4px; font-size:var(--fs-sm); font-weight:700; color:#7fe6ff; }
+  .over-world:empty { display:none; }
+  .over-world .ic { width:15px; height:15px; }
+  .wmap { position:relative; padding-left:6px; }
+  .wnode { position:relative; display:flex; align-items:center; gap:var(--s3); min-height:46px; padding:4px var(--s2) 4px 0; }
+  .wnode::before { content:''; position:absolute; left:13px; top:0; bottom:0; width:2px; background:rgba(255,255,255,.12); }
+  .wnode:first-child::before { top:50%; } .wnode:last-child::before { bottom:50%; }
+  .wnode.got::before { background:#7fe6ff; }
+  .wnode.got.last::before { bottom:50%; }
+  .wdot { position:relative; z-index:1; width:28px; height:28px; flex:none; border-radius:50%; border:2px dashed rgba(255,255,255,.3); background:#141840; }
+  .wnode.got .wdot { border:0; background:radial-gradient(circle at 35% 30%, #e8fbff, #7fe6ff 60%, #2a8fb0); }
+  .wnode.best .wdot { box-shadow:0 0 0 4px rgba(127,230,255,.22); }
+  .wnode div { flex:1; min-width:0; }
+  .wnode b { display:block; font-size:var(--fs-md); font-weight:800; color:rgba(255,255,255,.45); }
+  .wnode.got b { color:var(--text); }
+  .wnode small { color:var(--muted); font-size:var(--fs-xs); font-weight:700; }
+  .wnode .wtag { font-size:var(--fs-xs); font-weight:800; color:#7fe6ff; white-space:nowrap; }
   .sempty { padding:var(--s5) var(--s3); text-align:center; color:var(--muted); font-size:var(--fs-md); font-weight:700; }
 
   /* ---------- Showroom-Overlay ---------- */
@@ -310,6 +343,8 @@
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 6v8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="12" cy="18.5" r="1.8" fill="currentColor"/></symbol>
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 19.5 6v5.5c0 4.6-3.1 8-7.5 9.5-4.4-1.5-7.5-4.9-7.5-9.5V6z" fill="currentColor"/><path d="M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="#0d1030" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-dj" viewBox="0 0 24 24"><path d="M6.5 12.5 12 7l5.5 5.5M6.5 18.5 12 13l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 2.5v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 12h17M12 3.5c-2.6 2.6-3.6 5.4-3.6 8.5s1 5.9 3.6 8.5M12 3.5c2.6 2.6 3.6 5.4 3.6 8.5s-1 5.9-3.6 8.5" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" fill="currentColor"/><circle cx="12" cy="10" r="2.4" fill="#0d1030"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><path d="M10.3 3h3.4l.5 2.4 1.7 1 2.3-.8 1.7 2.9-1.8 1.6v2l1.8 1.6-1.7 2.9-2.3-.8-1.7 1-.5 2.4h-3.4l-.5-2.4-1.7-1-2.3.8-1.7-2.9 1.8-1.6v-2L3.8 8.5l1.7-2.9 2.3.8 1.7-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
 </svg>
 <canvas id="gl"></canvas>
@@ -337,6 +372,8 @@
 </div>
 <button id="powerBtn" class="hidden" aria-label="Superkraft"><svg class="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45"/><circle id="powerRing" cx="50" cy="50" r="45" pathLength="100"/></svg><span><svg class="ic"><use href="#i-bolt"/></svg><em id="powerName">Kraft</em></span></button>
 <div id="toast"></div>
+<div id="wban" class="hidden" aria-live="polite"><small id="wbanSub">Angekommen</small><b id="wbanName"></b><em id="wbanInfo"></em></div>
+<div id="trip" class="hidden"><div class="trip-line"><span id="tripName"></span><em id="tripLeft"></em></div><div class="bar"><i id="tripBar"></i></div></div>
 <div id="count" class="hidden"></div>
 <div id="tut" class="hidden"><svg class="ic"><use id="tutIcon" href="#i-swipe-h"/></svg><span id="tutText"></span></div>
 
@@ -347,7 +384,7 @@
     <div class="pill"><small>Rekord</small><span id="bestScore">0</span></div>
   </div>
   <div class="logo" role="img" aria-label="Hero Rush"><span>HERO</span><span>RUSH</span><i></i></div>
-  <button class="rank" id="rankLine"></button>
+  <div class="menu-pills"><button class="rank" id="rankLine"></button><button class="rank" id="mapBtn"><svg class="ic sm"><use href="#i-globe"/></svg><span id="mapInfo">Weltkarte</span></button></div>
   <div class="menu-space"></div>
   <div class="col menu-stack">
     <button class="herochip" id="heroChip"><img id="chipImg" alt=""><span class="hc-txt"><small>Dein Held</small><b id="chipName"></b></span><em>Wechseln<svg class="ic sm"><use href="#i-next"/></svg></em></button>
@@ -435,6 +472,7 @@
     <div class="over-msg" id="overMsg">Dr. Krake hat dich erwischt!</div>
     <div class="over-score" id="overScore">0</div>
     <div class="over-sub">Punkte · Rekord <span id="overBest">0</span></div>
+    <div class="over-world" id="overWorld"></div>
     <div id="newBest" class="badge hidden">Neuer Rekord</div>
     <div class="stats">
       <div class="stat"><b><span class="coin"></span><span id="overCoins">0</span></b><small>Münzen</small></div>
@@ -1443,7 +1481,7 @@ function updateWorld() {
   const wi = worldIndex(g.dist);
   if (wi !== g.world) { // angekommen in einer neuen Welt
     g.world = wi;
-    toast(WORLDS[wi].name.toUpperCase(), '#ffffff'); sfx.setZone(wi); sfx.zone();
+    worldBanner(wi); sfx.setZone(wi); sfx.zone(); // Ankunfts-Banner (UI)
     mEvent('world', wi);
   }
   // Wahrzeichen: k = 0 bei 150 m in die Welt, danach alle 250 m (nicht in den letzten 50 m vor der nächsten Welt)
@@ -1552,6 +1590,8 @@ function die(msg, cause) {
     $('overMsg').textContent = msg;
     countUp($('overScore'), score);
     $('overNear').textContent = g.near;
+    const wi = Math.min(WORLDS.length - 1, g.world || 0);
+    $('overWorld').innerHTML = wi > 0 ? `<svg class="ic"><use href="#i-pin"/></svg>Du bist bis ${WORLDS[wi].name} gekommen` : '';
     $('overCoins').textContent = g.coins;
     $('overDist').textContent = fmtNum(g.dist) + ' m';
     $('overBest').textContent = best.toLocaleString('de-DE');
@@ -3032,6 +3072,8 @@ function showScreen(id) {
   const playing = id === null;
   $('hud').classList.toggle('hidden', !playing && state !== 'pause');
   $('powerBtn').classList.toggle('hidden', !playing);
+  $('trip').classList.toggle('hidden', !playing);
+  if (!playing) worldBannerClear();
 }
 function updateHUD() {
   // läuft jeden Frame: nur ins DOM schreiben, wenn sich ein Wert geändert hat
@@ -3065,6 +3107,17 @@ function updateHUD() {
     for (let i = 0; i < 4; i++) ls[i].classList.toggle('on', i < (g.letters || 0));
     $('heldN').textContent = g.helds ? '×' + g.helds : '';
   }
+  // Reise-Leiste: Fortschritt zur nächsten Welt (auf 10 m gerundet, nur bei Änderung ins DOM)
+  const wi = worldIndex(g.dist), nx = WORLDS[wi + 1];
+  const tr = nx ? wi * 100000 + Math.floor((nx.from - g.dist) / 10) : -1;
+  if (tr !== u.tr) {
+    u.tr = tr;
+    if (nx) {
+      const span = nx.from - WORLDS[wi].from;
+      $('tripName').textContent = nx.name; $('tripLeft').textContent = fmtNum(Math.max(0, nx.from - g.dist)) + ' m';
+      $('tripBar').style.width = Math.round(100 * Math.min(1, (g.dist - WORLDS[wi].from) / span)) + '%';
+    } else { $('tripName').textContent = WORLDS[wi].name; $('tripLeft').textContent = 'Ziel'; $('tripBar').style.width = '100%'; }
+  }
   const mt = g.mult > 1 ? '×' + g.mult : '';
   if (mt !== u.mt) { u.mt = mt; $('mult').textContent = mt; }
   mEvent('dist', g.dist); mEvent('clean', g.dist - g.cleanFrom); mEvent('score', sc);
@@ -3095,6 +3148,7 @@ function buildCards() {
   $('statsInfo').textContent = `${achCount()} / ${ACHIEVEMENTS.length * 3}`;
   const pts = rankPts();
   $('rankLine').innerHTML = `<i class="rbadge"></i>${rankName(pts)} · ${pts} ${pts === 1 ? 'Punkt' : 'Punkte'}`;
+  $('mapInfo').textContent = stats.bestWorld > 0 ? 'Bis ' + WORLDS[Math.min(WORLDS.length - 1, stats.bestWorld)].name : 'Weltkarte';
 }
 // Lesbare Namen der Crash-Ursachen (Schlüssel wie in die(…, cause))
 const CAUSE_NAME = { bus: 'Bus', barrier: 'Barriere', bar: 'Balken', ramp: 'Rampe', stumble: 'Gestolpert', other: 'Sonstiges' };
@@ -3134,6 +3188,7 @@ function renderStats() {
     + cell('×' + fmtNum(stats.bestCombo), 'Beste Kombo') + cell(fmtNum(stats.near), 'Haarscharf')
     + `<div class="scell"><b style="display:flex;align-items:center;gap:6px">${coinHtml}${fmtNum(stats.coinsTotal)}</b><small>Münzen gesamt</small></div>`
     + (STAT_NUM.includes('dares') ? cell(fmtNum(stats.dares), 'Mutproben') : '') + (STAT_NUM.includes('krake') ? cell(fmtNum(stats.krake), 'Krake vertrieben') : '')
+    + cell(WORLDS[Math.min(WORLDS.length - 1, stats.bestWorld || 0)].name, 'Weiteste Welt')
     + cell(cause ? CAUSE_NAME[cause] || cause : '–', 'Häufigster Crash') + '</div>'
     + (fav ? `<div class="slabel">Lieblingsheld</div><div class="sfav" style="--c:${fav.color}"><img src="${portraits[fav.id] || ''}" alt=""><div><b>${fav.name}</b><small>${fmtNum(stats.byHero[fav.id])} von ${fmtNum(stats.runs)} Läufen</small></div></div>` : '')
     + `<div class="slabel">Läufe je Held</div>` + statBars(stats.byHero, heroName, heroCol)
@@ -3183,7 +3238,8 @@ function overGoal(g, prevBestDist) {
 let panelKind = '';
 function renderPanel() {
   $('panelCoins').textContent = bank.toLocaleString('de-DE');
-  if (panelKind === 'stats') renderStats();
+  if (panelKind === 'map') renderMap();
+  else if (panelKind === 'stats') renderStats();
   else if (panelKind === 'ach') renderAch();
   else if (panelKind === 'missions') {
     $('panelTitle').textContent = 'Missionen';
@@ -3205,6 +3261,29 @@ function renderPanel() {
     }).join('');
   }
 }
+// ---------- Weltreise (Anzeige) ----------
+// Ankunfts-Banner: ruhig ein- und ausblenden (2 s), ersetzt den einfachen Welt-Toast
+function worldBanner(i) {
+  const w = WORLDS[i], el = $('wban');
+  $('wbanSub').textContent = i > (stats.bestWorld || 0) ? 'Neue Welt erreicht' : 'Angekommen';
+  $('wbanName').textContent = w.name;
+  $('wbanInfo').textContent = `${fmtDist(w.from)} · Welt ${i + 1} von ${WORLDS.length}`;
+  clearTimeout(worldBanner.t1); clearTimeout(worldBanner.t2);
+  el.classList.remove('hidden'); void el.offsetWidth; el.classList.add('on');
+  worldBanner.t1 = setTimeout(() => el.classList.remove('on'), 2000);
+  worldBanner.t2 = setTimeout(() => el.classList.add('hidden'), 2400);
+}
+function worldBannerClear() { clearTimeout(worldBanner.t1); clearTimeout(worldBanner.t2); $('wban').classList.remove('on'); $('wban').classList.add('hidden'); }
+function renderMap() {
+  const bw = Math.min(WORLDS.length - 1, stats.bestWorld || 0);
+  $('panelTitle').textContent = 'Weltkarte';
+  $('panelSub').textContent = `Weiteste Reise: ${WORLDS[bw].name} · Beste Strecke ${fmtDist(stats.bestDist)}`;
+  $('panelBody').innerHTML = '<div class="wmap">' + WORLDS.map((w, i) => {
+    const got = i <= bw, next = i === bw + 1;
+    return `<div class="wnode${got ? ' got' : ''}${i === bw ? ' best last' : ''}"><i class="wdot"></i><div><b>${w.name}</b><small>ab ${fmtDist(w.from)}${next ? ` · noch ${fmtDist(Math.max(0, w.from - stats.bestDist))} über deiner Bestleistung` : ''}</small></div>${i === bw ? '<span class="wtag">Weiteste Welt</span>' : ''}</div>`;
+  }).join('') + '</div>';
+}
+
 // Tagesaufgabe: ganz oben im Missions-Panel, mit Serie (Belohnung steigt bis Tag 7)
 function dailyCard() {
   if (!daily.type) return '';
@@ -3221,6 +3300,7 @@ $('missionsBtn').onclick = () => openPanel('missions');
 $('upgradesBtn').onclick = () => openPanel('upgrades');
 $('statsBtn').onclick = () => openPanel('ach');
 $('rankLine').onclick = () => openPanel('ach');
+$('mapBtn').onclick = () => openPanel('map');
 $('panelBody').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (t) { panelKind = t.dataset.tab; renderPanel(); } });
 function achToast(got) { if (got.length) toast(got.length === 1 ? `ERFOLG: ${got[0].a.name.toUpperCase()} ${ACH_TIER[got[0].tier].toUpperCase()}  +${ACH_COIN[got[0].tier]}` : `${got.length} ERFOLGE  +${got.reduce((s, x) => s + ACH_COIN[x.tier], 0)}`, '#ffd84a'); }
 $('panelClose').onclick = () => { state = 'menu'; buildCards(); showScreen('menu'); };
@@ -3277,7 +3357,7 @@ $('showAct').onclick = () => {
 }
 
 let runDoneBefore = [];
-function startGame() { toastClear(); achRun = []; refreshMissions(); runDoneBefore = missions.filter(m => m.done); sfx.init(); sfx.setZone(0, true); sfx.startMusic(); newGame(); state = 'play'; showScreen(null); updateHUD(); }
+function startGame() { toastClear(); worldBannerClear(); achRun = []; refreshMissions(); runDoneBefore = missions.filter(m => m.done); sfx.init(); sfx.setZone(0, true); sfx.startMusic(); newGame(); state = 'play'; showScreen(null); updateHUD(); }
 // Nach "Weiter" läuft erst ein Countdown 3 – 2 – 1; solange bleibt der Zustand 'pause' (keine Eingaben ans Spiel)
 let resumeTimer = null;
 function stopCountdown() { clearTimeout(resumeTimer); resumeTimer = null; $('count').classList.add('hidden'); }
