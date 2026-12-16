@@ -340,6 +340,7 @@ const MISSION_POOL = [
   { type: 'crates', targets: [5, 10], text: n => `Rolle durch ${n} Kistenstapel`, add: true },
   { type: 'held', targets: [1, 3], text: n => `Sammle ${n}-mal alle Buchstaben H-E-L-D`, add: true },
   { type: 'dares', targets: [1, 3], text: n => `Bestehe ${n} Mutprobe${n > 1 ? 'n' : ''}`, add: true },
+  { type: 'krake', targets: [1, 3], text: n => `Vertreibe Dr. Krake ${n}-mal`, add: true },
 ];
 let mdone = storedNum('mdone');
 let missions = store.get('missions', []);
@@ -454,7 +455,7 @@ function dailyEvent(type, val) {
 }
 dailyRoll();
 // ---------- Statistik ----------
-const STAT_NUM = ['runs', 'totalDist', 'bestDist', 'bestCombo', 'bestClean', 'coinsTotal', 'near', 'dares'];
+const STAT_NUM = ['runs', 'totalDist', 'bestDist', 'bestCombo', 'bestClean', 'coinsTotal', 'near', 'dares', 'krake'];
 let stats = store.get('stats', {});
 if (!stats || typeof stats !== 'object' || Array.isArray(stats)) stats = {};
 const cleanNum = v => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : 0);
@@ -467,6 +468,7 @@ function bookStats(g) {
   stats.coinsTotal += g.coins - (g.statCoins || 0); g.statCoins = g.coins;
   stats.near += g.near - (g.statNear || 0); g.statNear = g.near;
   stats.dares += (g.dares || 0) - (g.statDares || 0); g.statDares = g.dares || 0;
+  stats.krake += (g.krakes || 0) - (g.statKrakes || 0); g.statKrakes = g.krakes || 0;
   stats.bestDist = Math.max(stats.bestDist, d);
   stats.bestCombo = Math.max(stats.bestCombo, g.maxCombo);
   stats.bestClean = Math.max(stats.bestClean, Math.floor(Math.max(g.maxClean, g.dist - g.cleanFrom)));
@@ -548,6 +550,8 @@ const sfx = (() => {
     bump() { tone(160, 0.22, 'square', 0.22, 70); },
     crash() { noise(0.5, 0.35); tone(180, 0.6, 'sawtooth', 0.22, 40); },
     letter(n = 1) { tone(660 * Math.pow(2, (n - 1) * 4 / 12), 0.18, 'triangle', 0.22, null); tone(990 * Math.pow(2, (n - 1) * 4 / 12), 0.22, 'sine', 0.14, null, 0.06); },
+    warn() { tone(110, 0.45, 'sine', 0.3, 82); },
+    slam() { noise(0.18, 0.22); tone(90, 0.3, 'sine', 0.4, 45); },
     crate() { noise(0.12, 0.16); tone(220, 0.12, 'triangle', 0.18, 140); },
     unlock() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.15, 'triangle', 0.25, null, i * 0.09)); },
   };
@@ -594,6 +598,7 @@ function newGame() {
     spawnAcc: 0, rows: 0, nextGap: 24, combo: 0, comboT: 0, bonus: 0, mult: scoreMult(), revives: 0, bankedCoins: 0, banked: false, cleanFrom: 0, onRoof: false, lastFree: [0, 1, 2], shake: 0,
     pat: null, patIn: 1 + Math.floor(Math.random() * 4), breathQ: false, zoneRow: undefined, near: 0, nearToastT: 0, armor: hero.id === 'bastion' ? 1 : 0, maxCombo: 0, maxClean: 0, statDist: 0, counted: false,
     dare: null, gateZone: -1, dares: 0, // Mutprobe: { left: Meter, pot: Münzen im Topf }
+    boss: null, bossAt: 1500, bossQ: false, bossRows: 0, krakes: 0, // Krake-Begegnung (Daten siehe updateBoss)
     letters: 0, helds: 0, letterIn: 10 + Math.floor(Math.random() * 4), heroQ: false, // H-E-L-D: gesammelte Buchstaben (0–4) im laufenden Durchgang
     power: 0, shield: 0, invuln: 0, bumpGrace: 0, stumble: 0, flash: 0,
     villain: 1.0, // 0 = nah, 1 = weg
@@ -648,13 +653,19 @@ function spawnRow(z) {
   const zone = Math.floor((g.dist + z) / ZONE_LEN);
   if (g.zoneRow === undefined) g.zoneRow = zone;
   else if (zone !== g.zoneRow) { g.zoneRow = zone; g.breathQ = true; }
-  if (!g.pat && g.breathQ) { g.breathQ = false; g.pat = { id: 'breath', step: 0 }; }
-  if (!g.pat && g.heroQ) { g.heroQ = false; g.pat = { id: 'hero', step: 0 }; } // Heldenlauf: freie Strecke mit Münzen auf allen Spuren
-  if (!g.pat && g.rows >= 12 && --g.patIn <= 0) startPattern(prevFree);
+  // Krake-Begegnung: ab bossAt nur noch Münzreihen (vormerken, sobald kein Muster und keine Mutprobe läuft)
+  if (!g.boss && !g.bossQ && !g.pat && !g.dare && g.dist + z >= g.bossAt) g.bossQ = true;
+  const bossRow = !!(g.boss || g.bossQ);
+  if (!bossRow && !g.pat && g.breathQ) { g.breathQ = false; g.pat = { id: 'breath', step: 0 }; }
+  if (!bossRow && !g.pat && g.heroQ) { g.heroQ = false; g.pat = { id: 'hero', step: 0 }; } // Heldenlauf: freie Strecke mit Münzen auf allen Spuren
+  if (!bossRow && !g.pat && g.rows >= 12 && --g.patIn <= 0) startPattern(prevFree);
 
   let types, roofRow = false, noRamp = false, coinLane = null, arc = true, extras = true, onlyLane = null;
-  const P = g.pat;
-  if (P) {
+  const P = bossRow ? null : g.pat;
+  if (bossRow) { // keine Hindernisse, keine Power-ups; Münzen und jede 4. Reihe eine Energiekugel
+    types = ['none', 'none', 'none']; coinLane = [1, 0, 1, 2][g.bossRows % 4]; arc = false; extras = false;
+    if (++g.bossRows % 4 === 0) g.items.push({ type: 'orb', lane: (coinLane + 1) % 3, z: z + 6, y: 1.2 });
+  } else if (P) {
     const st = P.step;
     types = ['none', 'none', 'none'];
     if (P.id === 'breath') {
@@ -728,7 +739,7 @@ function spawnRow(z) {
   const bLane = types.indexOf('barrier');
   // Buchstabe H-E-L-D: nur in normalen Reihen, über einer Barriere (springen) oder in einer freien Spur
   let letterOver = -1;
-  if (!P && !roofRow && g.letters < 4 && !g.heroQ && --g.letterIn <= 0 && !g.items.some(i => i.type === 'letter')) {
+  if (!P && !bossRow && !roofRow && g.letters < 4 && !g.heroQ && --g.letterIn <= 0 && !g.items.some(i => i.type === 'letter')) {
     g.letterIn = 8 + Math.floor(Math.random() * 4);
     const ch = HELD[g.letters];
     if (bLane >= 0 && Math.random() < 0.5) { letterOver = bLane; game.items.push({ type: 'letter', ch, lane: bLane, z: z + 0.25, y: 2.2 }); }
@@ -744,7 +755,7 @@ function spawnRow(z) {
     game.items.push({ type: 'orb', lane, z: z + 6, y: 1.2 });
   }
   // Power-up etwa jede 6. Reihe (nicht ganz am Anfang)
-  if (free.length && game.rows > 6 && game.rows % 6 === 0 && !g.dare) {
+  if (free.length && game.rows > 6 && game.rows % 6 === 0 && !g.dare && !bossRow) {
     const lane = free[Math.floor(Math.random() * free.length)];
     const kinds = Object.keys(POWERUPS);
     game.items.push({ type: 'pu', kind: kinds[Math.floor(Math.random() * kinds.length)], lane, z: z + 3, y: 1.3 });
@@ -818,6 +829,13 @@ function activatePower() {
   }
   toast(h.powerName.toUpperCase() + '!', h.color);
   sfx.power();
+  const B = game.boss;
+  if (B && B.phase === 'fight') { // jede Superkraft vertreibt Dr. Krake
+    B.hit = true; B.phase = 'out'; B.t = 0; B.atk = null; B.k = 0;
+    for (let k = 0; k < 20; k++) game.items.push({ type: 'coin', lane: 1, z: 10 + k * 2.4, y: 0.9 });
+    game.bonus += 300; game.krakes++; game.bossAt = game.dist + 1800; mEvent('krake', 1);
+    toast('DR. KRAKE VERTRIEBEN', '#ffd84a'); sfx.unlock();
+  }
 }
 
 let touch = null, lastTap = 0;
@@ -954,6 +972,8 @@ function update(dt) {
 
   // Kollision Hindernisse
   const curLane = Math.round(p.x / LANE_W) + 1;
+  updateBoss(dt, curLane);
+  if (g.dead) return;
   const pTop = p.y + (p.slide > 0 ? 0.8 : 1.8);
 
   // Haarscharf: im letzten Moment ausgewichen → kleine Belohnung (ändert keine Kollision)
@@ -1053,6 +1073,58 @@ function update(dt) {
   cam.y += (3.4 + p.y * 0.3 - cam.y) * Math.min(1, dt * 4);
 }
 
+// ---------- Krake-Begegnung (Mini-Bosskampf) ----------
+// Datenschnittstelle für die Darstellung: game.boss = null | { phase: 'in'|'fight'|'out', t, n, hit, x, y, k, atk }
+//   t: Sekunden in der Phase; n: erledigte Angriffe (0–6); hit: per Superkraft vertrieben; x/y: Schwebeposition (Welt, z = -16)
+//   k: Angriffspose 0–1 (0 = Ruhe, steigt in der Warnung gleichmäßig auf 1 = Einschlag)
+//   atk: null | { kind: 'slam'|'sweep', lanes: [Spuren], t: Sekunden seit Warnbeginn, warn: 0.9, win: 0.15, struck, hit }
+const BOSS = { inT: 2.0, outT: 2.0, every: 2.0, attacks: 6, warn: 0.9, win: 0.15 };
+function updateBoss(dt, curLane) {
+  const g = game, p = g.p;
+  if (!g.boss && g.bossQ && g.dist >= g.bossAt && !g.dare && g.pu.jet <= 0 && g.power <= 0 && g.stumble <= 0 && !g.obs.some(o => !o.gone && o.z + o.len > -0.5)) {
+    g.bossQ = false; g.boss = { phase: 'in', t: 0, n: 0, hit: false, atk: null, next: 0, swept: false, x: 0, y: 12, k: 0 };
+    toast('DR. KRAKE GREIFT AN', '#ff5a7a');
+  }
+  const B = g.boss;
+  if (!B) return;
+  B.t += dt;
+  let tx = 0;
+  if (B.phase === 'in') {
+    B.y = 12 - 5.5 * Math.min(1, B.t / BOSS.inT);
+    if (B.t >= BOSS.inT) { B.phase = 'fight'; B.t = 0; B.next = 0; }
+  } else if (B.phase === 'fight') {
+    B.y = 6.5;
+    if (!B.atk && B.n < BOSS.attacks && B.t >= B.next) { // neuer Angriff: Warnung beginnt
+      B.next = B.t + BOSS.every;
+      let lanes, kind = 'slam';
+      if (!B.swept && B.n >= 2 && Math.random() < 0.3) { kind = 'sweep'; B.swept = true; lanes = [0, 1, 2]; }
+      else {
+        const others = [0, 1, 2].filter(l => l !== curLane);
+        const withMe = Math.random() < 0.6;
+        if (B.n < 3) lanes = [withMe ? curLane : pickOf(others)];
+        else lanes = withMe ? [curLane, pickOf(others)] : others; // nie alle drei Spuren
+      }
+      B.atk = { kind, lanes, t: 0, warn: BOSS.warn, win: BOSS.win, struck: false, hit: false };
+      sfx.warn();
+    }
+    const A = B.atk;
+    if (A) {
+      A.t += dt;
+      B.k = Math.min(1, A.t / A.warn);
+      tx = A.kind === 'sweep' ? 0 : A.lanes.reduce((a, l) => a + laneX(l), 0) / A.lanes.length;
+      if (A.t >= A.warn && !A.struck) { A.struck = true; sfx.slam(); for (const l of A.kind === 'sweep' ? [1] : A.lanes) burst(laneX(l), 0.3, 0.5, '#ff3355', 8); }
+      if (A.t >= A.warn && A.t <= A.warn + A.win && !A.hit) { // Einschlag-Fenster
+        const hitMe = A.kind === 'sweep' ? p.y < 0.9 : A.lanes.includes(curLane) && p.y < 2.5;
+        if (hitMe) { A.hit = true; bump(); } // nur Stolpern; Schild/Panzerung/Schonfrist/Dash/Schwung schützen wie überall
+      }
+      if (A.t > A.warn + A.win) { B.atk = null; B.n++; B.k = 0; }
+    } else if (B.n >= BOSS.attacks) { B.phase = 'out'; B.t = 0; g.bossAt = g.dist + 1800; toast('Dr. Krake zieht ab', '#ffffff'); }
+  } else { // out
+    B.y = 6.5 + 5.5 * Math.min(1, B.t / BOSS.outT);
+    if (B.t >= BOSS.outT) g.boss = null;
+  }
+  if (g.boss) B.x += (tx - B.x) * Math.min(1, dt * 5); // gleitet in ca. 0,6 s über die Zielspur
+}
 function nearBonus() {
   const g = game;
   g.bonus += 25; g.near++;
@@ -1085,6 +1157,7 @@ function die(msg, cause) {
   if (g.dead) return;
   g.cause = cause || 'other';
   g.dare = null; // Topf verfällt
+  if (g.boss || g.bossQ) { g.boss = null; g.bossQ = false; g.bossAt = g.dist + 900; } // Begegnung endet; revive startet sie nicht neu
   g.dead = true; g.flash = 0.4; g.shake = 0.7;
   sfx.crash(); sfx.stopMusic();
   burst(g.p.x, 1, 0.5, g.hero.color, 24);
@@ -1145,6 +1218,7 @@ function drawPuIcon(c, kind, x, y, s, col) {
 
 function drawVillain() {
   const g = game;
+  if (g.boss) return; // während der Krake-Begegnung schwebt er in 3D vor dem Helden
   const k = g.dead ? 0 : g.villain; // 0 = ganz nah
   if (k > 0.97) return;
   const size = Math.min(W, H) * 0.55;
@@ -1592,6 +1666,25 @@ function makeItem(it) {
   }
   return g;
 }
+// Platzhalter Krake-Begegnung: Warnflächen (ruhig, Deckkraft steigt gleichmäßig) und einfacher Krake – Modell/Feinschliff Grafik-Agenten
+const bossFx = new THREE.Group(); bossFx.visible = false; scene.add(bossFx);
+const M_WARN = new THREE.MeshBasicMaterial({ color: '#ff3355', transparent: true, opacity: 0, depthWrite: false });
+const warnLane = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 3.0).rotateX(-Math.PI / 2), M_WARN); m.position.y = 0.05; bossFx.add(m); return m; });
+const warnSweep = new THREE.Mesh(new THREE.PlaneGeometry(TRACK_HALF * 2, 1.2).rotateX(-Math.PI / 2), M_WARN); warnSweep.position.y = 0.05; bossFx.add(warnSweep);
+const krakePH = new THREE.Group(); bossFx.add(krakePH);
+krakePH.add(mesh(new THREE.SphereGeometry(1, 18, 12), mat('#4b2a6b', { r: 0.5 }), 0, 0, 0, 1.2, 1.0, 1.2, false));
+const krakeArm = mesh(new THREE.CylinderGeometry(0.16, 0.08, 1, 10).translate(0, -0.5, 0), mat('#3d1f55', { r: 0.6 }), 0, -0.6, 0, 1, 1.2, 1, false); krakePH.add(krakeArm);
+function placeBoss(v) {
+  const B = v && v.boss;
+  bossFx.visible = !!B;
+  if (!B) return;
+  krakePH.position.set(B.x, B.y + Math.sin((v.t || 0) * Math.PI * 2 / 3) * 0.15, -16);
+  krakeArm.scale.y = 1.2 + B.k * 2.5;
+  const A = B.atk, on = A && A.t <= A.warn + A.win;
+  M_WARN.opacity = on ? 0.55 * Math.min(1, A.t / A.warn) : 0;
+  warnSweep.visible = !!on && A.kind === 'sweep';
+  warnLane.forEach((m, i) => { const l = on && A.kind === 'slam' ? A.lanes[i] : undefined; m.visible = l !== undefined; if (m.visible) m.position.set(laneX(l), 0.05, 0); });
+}
 function placeItem(it, m, t) {
   const x = it.x ?? laneX(it.lane);
   if (it.type === 'coin') {
@@ -1866,6 +1959,7 @@ function render(dt) {
   syncList(v.blds, makeBuilding, placeBuilding, t);
   syncList(v.obs, makeObstacle, placeObstacle, t);
   syncList(v.items, makeItem, placeItem, t);
+  placeBoss(game);
   for (let i = dyn.children.length - 1; i >= 0; i--) {
     const c = dyn.children[i];
     if (c.userData.f !== frameId) dyn.remove(c);
