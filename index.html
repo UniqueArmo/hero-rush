@@ -2029,6 +2029,22 @@ function placeObstacle(o, g) {
 
 // --- Münzen, Energie, Power-ups ---
 const G_GATE = new THREE.TorusGeometry(1.0, 0.09, 10, 40);
+// Mutprobe-Tor: goldener Ring (Maße wie Platzhalter) zwischen zwei Säulen, Schild „MUTPROBE" oben, zarter Lichtschleier im Ring
+const gateSignMat = new THREE.MeshBasicMaterial({ map: canvasTex(256, 64, (c, w, h) => {
+  c.fillStyle = '#1a1438'; c.fillRect(0, 0, w, h);
+  c.strokeStyle = '#ffd84a'; c.lineWidth = 4; c.strokeRect(4, 4, w - 8, h - 8);
+  c.fillStyle = '#ffd84a'; c.font = 'bold 36px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('MUTPROBE', w / 2, h / 2 + 2);
+}) });
+const poolMatGold = new THREE.MeshBasicMaterial({ map: poolTex, color: '#ffd84a', transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const GATE = (() => {
+  const col = new THREE.CylinderGeometry(0.09, 0.11, 2.5, 14), cap = new THREE.SphereGeometry(0.15, 14, 10), base = new THREE.CylinderGeometry(0.2, 0.24, 0.24, 14);
+  return {
+    frame: mergeGeo([...[-1.18, 1.18].flatMap(x => [[col, x, 1.37, 0], [cap, x, 2.72, 0], [base, x, 0.12, 0]]), [new THREE.TorusGeometry(0.82, 0.03, 8, 40), 0, 1.1, 0]]),
+    dark: roundPlate(-1.2, 2.88, 1.2, 3.38, 0.08, 0.06, 0.02),
+    face: new THREE.PlaneGeometry(2.3, 0.44).translate(0, 3.13, 0.062),
+    veil: new THREE.CircleGeometry(0.8, 32).translate(0, 1.1, 0),
+  };
+})();
 // Münze: gedrehtes Profil mit gerundetem Rand, Prägung (Blitz) als Canvas-Textur, ein Material = ein Zeichenaufruf
 const coinTex = canvasTex(128, 128, (c, w) => {
   const r = w / 2;
@@ -2137,8 +2153,9 @@ function makeItem(it) {
     g.add(sym); g.userData.sym = sym;
     g.add(glow('#ffd84a', 2.4, 0.45));
   } else if (it.type === 'gate') { // Platzhalter Mutprobe-Tor (Torus, statisch) – Feinschliff Grafik-Welt
-    g.add(mesh(G_GATE, M.gate, 0, 1.1, 0, 1, 1, 1, false));
-    const gl = glow('#ffd84a', 3.2, 0.45); gl.position.y = 1.1; g.add(gl);
+    g.add(mesh(G_GATE, M.gate, 0, 1.1, 0, 1, 1, 1, false), mesh(GATE.frame, M.gate, 0, 0, 0, 1, 1, 1, false), mesh(GATE.dark, lampPoleMat, 0, 0, 0, 1, 1, 1, false),
+      mesh(GATE.face, gateSignMat, 0, 0, 0, 1, 1, 1, false), mesh(GATE.veil, poolMatGold, 0, 0, 0, 1, 1, 1, false));
+    const gl = glow('#ffd84a', 3.2, 0.4); gl.position.y = 1.1; g.add(gl);
   } else {
     const k = it.kind, S = PU_SYM[k], m = puMat(k), col = POWERUPS[k].color;
     const sym = new THREE.Group();
