@@ -113,7 +113,10 @@
   #powerBtn.ready { color:#0d1030; box-shadow:0 0 0 3px #fff; animation:ready .45s ease-out 1; }
   #powerBtn.ready span { background:var(--hc,#19d3c5); }
   @keyframes ready { 40% { transform:scale(1.12); } }
-  #toast { position:fixed; top:calc(var(--safe-t) + 168px); left:50%; transform:translateX(-50%); max-width:calc(100% - 32px); padding:7px var(--s4); border-radius:var(--r-pill); background:rgba(8,10,34,.78); font-size:var(--fs-lg); font-weight:800; z-index:6; pointer-events:none; opacity:0; transition:opacity .18s; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* Meldungen: kleine Warteschlange, höchstens zwei sichtbar, ruhiges Ein- und Ausblenden */
+  #toast { position:fixed; top:calc(var(--safe-t) + 168px); left:16px; right:16px; display:flex; flex-direction:column; align-items:center; gap:6px; z-index:6; pointer-events:none; }
+  .tmsg { max-width:100%; padding:7px var(--s4); border-radius:var(--r-pill); background:rgba(8,10,34,.78); font-size:var(--fs-lg); font-weight:800; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:0; transform:translateY(-4px); transition:opacity .18s, transform .18s; }
+  .tmsg.on { opacity:1; transform:none; }
 
   #tut { position:fixed; left:50%; bottom:calc(var(--safe-b) + 118px); transform:translateX(-50%); width:max-content; max-width:calc(100% - 32px); min-height:44px; padding:var(--s2) var(--s4); border-radius:var(--r-pill); background:rgba(8,10,34,.78); display:flex; align-items:center; gap:var(--s2); font-size:var(--fs-md); font-weight:700; z-index:6; pointer-events:none; animation:screenIn .18s ease-out; }
   #tut .ic { color:var(--gold); }
@@ -2777,10 +2780,35 @@ function makePortraits() {
 
 // ---------- UI ----------
 const $ = id => document.getElementById(id);
-let toastTimer;
+// Meldungen: Warteschlange mit höchstens zwei sichtbaren Zeilen; dieselbe Meldung wird nicht doppelt gezeigt,
+// sondern nur verlängert. Ältere wartende Meldungen fallen weg, wenn zu viele auflaufen.
+const TOAST_MS = 900, toastLive = [], toastWait = [];
 function toast(txt, col) {
-  const el = $('toast'); el.textContent = txt; el.style.color = col || '#fff'; el.style.opacity = 1;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.style.opacity = 0, 700);
+  const live = toastLive.find(t => t.txt === txt);
+  if (live) { clearTimeout(live.timer); live.timer = setTimeout(() => toastHide(live), TOAST_MS); return; }
+  if (toastWait.some(t => t.txt === txt)) return;
+  toastWait.push({ txt, col: col || '#fff', el: null, timer: 0 });
+  if (toastWait.length > 2) toastWait.shift();
+  toastPump();
+}
+function toastPump() {
+  while (toastLive.length < 2 && toastWait.length) {
+    const t = toastWait.shift(), el = document.createElement('div');
+    el.className = 'tmsg'; el.textContent = t.txt; el.style.color = t.col; t.el = el;
+    $('toast').appendChild(el); toastLive.push(t);
+    void el.offsetWidth; el.classList.add('on'); // Einblenden über die CSS-Transition
+    t.timer = setTimeout(() => toastHide(t), TOAST_MS);
+  }
+}
+function toastHide(t) {
+  const i = toastLive.indexOf(t);
+  if (i < 0) return;
+  toastLive.splice(i, 1); t.el.classList.remove('on');
+  setTimeout(() => { t.el.remove(); toastPump(); }, 180);
+}
+function toastClear() { // beim Wechsel ins Menü oder in einen neuen Lauf keine alten Meldungen nachziehen
+  toastWait.length = 0;
+  for (const t of toastLive.splice(0)) { clearTimeout(t.timer); t.el.remove(); }
 }
 // Ersttutorial: vier Hinweise nacheinander; jeder verschwindet, sobald die Geste einmal ausgeführt wurde
 const TUT = [
@@ -2934,7 +2962,7 @@ $('showAct').onclick = () => {
 }
 
 let runDoneBefore = [];
-function startGame() { refreshMissions(); runDoneBefore = missions.filter(m => m.done); sfx.init(); sfx.setZone(0, true); sfx.startMusic(); newGame(); state = 'play'; showScreen(null); updateHUD(); }
+function startGame() { toastClear(); refreshMissions(); runDoneBefore = missions.filter(m => m.done); sfx.init(); sfx.setZone(0, true); sfx.startMusic(); newGame(); state = 'play'; showScreen(null); updateHUD(); }
 // Nach "Weiter" läuft erst ein Countdown 3 – 2 – 1; solange bleibt der Zustand 'pause' (keine Eingaben ans Spiel)
 let resumeTimer = null;
 function stopCountdown() { clearTimeout(resumeTimer); resumeTimer = null; $('count').classList.add('hidden'); }
