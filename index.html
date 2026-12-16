@@ -562,7 +562,7 @@ const sfx = (() => {
       bassB: [3, 3, -2, 0], arpB: [0, 7, 12, 15, 12, 7, 3, 7],
     },
     { // 1 Paris – Musette: Rechteck + leicht verstimmtes Dreieck (Akkordeon-artig), Dur, leichter Schritt
-      root: 73.42, bass: [0, 5, 7, 0], arp: [0, 4, 7, 12, 11, 7, 4, 2], arpType: 'square', arpVol: 0.055, arp2: 'triangle', arp2Vol: 0.09, arpDur: 0.12,
+      root: 73.42, bass: [0, 5, 7, 0], arp: [0, 4, 7, 12, 11, 7, 4, 2], arpType: 'square', arpVol: 0.06, arp2: 'triangle', arp2Vol: 0.11, bassVol: 0.62, arpDur: 0.12,
       bassB: [-3, 2, 7, 0], arpB: [12, 11, 9, 7, 9, 7, 4, 7],
       kick: s => s % 8 === 0, kickVol: 0.6, hat: s => s % 8 === 4, hatVol: 0.035, jingle: [0, 4, 7, 12],
     },
@@ -577,9 +577,9 @@ const sfx = (() => {
       kick: s => s % 4 === 0, hat: s => s % 4 === 2, hatVol: 0.03,
     },
     { // 4 New York – geswingt, laufender Bass, Septakkord
-      root: 49, bass: [0, 5, 0, 7], walk: [0, 4, 7, 9], bassEvery: 4, bassDur: 0.24, arp: [0, 4, 7, 10, 9, 7, 4, 2], arpVol: 0.075, arpEvery: 2, arpDur: 0.12,
+      root: 49, bass: [0, 5, 0, 7], walk: [0, 4, 7, 9], bassEvery: 4, bassDur: 0.24, bassVol: 0.72, arp: [0, 4, 7, 10, 9, 7, 4, 2], arpVol: 0.09, arpEvery: 2, arpDur: 0.12,
       bassB: [5, 5, 0, 7], arpB: [10, 9, 7, 4, 3, 4, 7, 10],
-      kick: s => s % 8 === 0, hat: s => s % 4 === 2 || s % 4 === 3, hatVol: 0.035, swing: 0.035, jingle: [0, 4, 7, 10],
+      kick: s => s % 8 === 0, kickVol: 0.8, hat: s => s % 4 === 2 || s % 4 === 3, hatVol: 0.035, swing: 0.035, jingle: [0, 4, 7, 10],
     },
     { // 5 Tokio – pentatonisch, schnell, hell
       root: 69.3, bass: [0, 0, -3, 2], arp: [0, 7, 12, 9, 7, 4, 2, 4], arpVol: 0.08, arpOct: 8,
@@ -604,10 +604,10 @@ const sfx = (() => {
       pad: { type: 'triangle', vol: 0.05, dur: 2.0, atk: 0.6, oct: 4, iv: [4, 7, 4, 2] }, jingle: [0, 4, 7, 12],
     },
     { // 9 Über den Wolken – luftig, hoch (lydisch)
-      root: 73.42, bass: [0, 2, 0, -5], bassVol: 0.4, arp: [0, 7, 11, 14, 18, 14, 11, 7], arpType: 'triangle', arpVol: 0.1, arpOct: 8,
+      root: 73.42, bass: [0, 2, 0, -5], bassVol: 0.58, arp: [0, 7, 11, 14, 18, 14, 11, 7], arpType: 'triangle', arpVol: 0.13, arpOct: 8,
       bassB: [2, 2, -5, 0], arpB: [19, 18, 14, 11, 14, 11, 7, 6],
       kick: s => s % 8 === 0, kickVol: 0.5, hat: s => s % 4 === 2, hatVol: 0.02,
-      pad: { type: 'sine', vol: 0.06, dur: 1.9, atk: 0.4, oct: 8, iv: [7, 7, 6, 4] }, jingle: [0, 4, 7, 11],
+      pad: { type: 'sine', vol: 0.08, dur: 1.9, atk: 0.4, oct: 8, iv: [7, 7, 6, 4] }, jingle: [0, 4, 7, 11],
     },
     { // 10 Orbit – weite Flächen, langsames Arpeggio
       root: 58.27, bass: [0, 0, -2, -4], bassEvery: 8, bassDur: 0.9, bassType: 'sine', bassVol: 0.6,
@@ -617,8 +617,8 @@ const sfx = (() => {
       pad: { type: 'triangle', vol: 0.06, dur: 2.1, atk: 0.7, oct: 4, iv: [7, 7, 10, 7] }, jingle: [0, 7, 12, 14],
     },
     { // 11 Weltall – geheimnisvoll, Ganztonfarben, sehr ruhig
-      root: 51.91, bass: [0, 0, 2, -2], bassEvery: 16, bassDur: 1.8, bassType: 'sine', bassVol: 0.65,
-      arp: [0, 6, 12, 14, 18, 14, 12, 6], arpType: 'sine', arpVol: 0.22, arpEvery: 2, arpDur: 0.45, arpOct: 8,
+      root: 51.91, bass: [0, 0, 2, -2], bassEvery: 16, bassDur: 1.8, bassType: 'sine', bassVol: 0.55,
+      arp: [0, 6, 12, 14, 18, 14, 12, 6], arpType: 'sine', arpVol: 0.19, arpEvery: 2, arpDur: 0.45, arpOct: 8,
       bassB: [-2, -2, 0, 0], arpB: [18, 20, 18, 14, 12, 14, 12, 6],
       kick: s => s === 0, kickVol: 0.4, hat: () => false,
       pad: { type: 'triangle', vol: 0.07, dur: 2.1, atk: 0.8, oct: 4, iv: [6, 4, 6, 8] }, jingle: [0, 6, 12, 14],
