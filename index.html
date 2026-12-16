@@ -1825,19 +1825,80 @@ function placeObstacle(o, g) {
 }
 
 // --- Münzen, Energie, Power-ups ---
-const G_COIN = new THREE.CylinderGeometry(0.36, 0.36, 0.09, 28).rotateX(Math.PI / 2);
-const coinMat = mat('#ffc93a', { m: 0.55, r: 0.28, e: '#a86a00', ei: 0.55 });
-const G_ORB = new THREE.SphereGeometry(0.28, 18, 14);
-const G_PU = new THREE.SphereGeometry(0.46, 22, 16);
-const G_RING = new THREE.TorusGeometry(0.56, 0.06, 8, 36);
 const G_GATE = new THREE.TorusGeometry(1.0, 0.09, 10, 40);
-const puIconMats = {};
-function puIconMat(kind) {
-  if (!puIconMats[kind]) {
-    const t = canvasTex(128, 128, (c) => drawPuIcon(c, kind, 64, 64, 40, POWERUPS[kind].color));
-    puIconMats[kind] = new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false });
+// Münze: gedrehtes Profil mit gerundetem Rand, Prägung (Blitz) als Canvas-Textur, ein Material = ein Zeichenaufruf
+const coinTex = canvasTex(128, 128, (c, w) => {
+  const r = w / 2;
+  c.fillStyle = '#c98a14'; c.fillRect(0, 0, w, w);
+  let g = c.createRadialGradient(r * 0.7, r * 0.6, 4, r, r, r);
+  g.addColorStop(0, '#ffe98a'); g.addColorStop(0.75, '#f7b928'); g.addColorStop(1, '#d08f12');
+  c.fillStyle = g; c.beginPath(); c.arc(r, r, r * 0.97, 0, Math.PI * 2); c.fill();
+  c.lineWidth = 3; c.strokeStyle = '#b97a0c'; c.beginPath(); c.arc(r, r, r * 0.74, 0, Math.PI * 2); c.stroke();
+  c.strokeStyle = 'rgba(255,245,190,.8)'; c.lineWidth = 2; c.beginPath(); c.arc(r, r, r * 0.7, Math.PI * 0.9, Math.PI * 1.7); c.stroke();
+  const bolt = (dx, dy) => { c.beginPath(); [[10, -34], [-14, 4], [0, 4], [-8, 34], [16, -6], [2, -6], [10, -34]].forEach(([x, y], i) => i ? c.lineTo(r + x + dx, r + y + dy) : c.moveTo(r + x + dx, r + y + dy)); c.fill(); };
+  c.fillStyle = '#a86a06'; bolt(2.5, 2.5);
+  c.fillStyle = '#fff4b8'; bolt(-1.5, -1.5);
+  c.fillStyle = '#ffc83a'; bolt(0, 0);
+});
+const G_COIN = (() => {
+  const pts = [[0, -0.045], [0.3, -0.045], [0.335, -0.04], [0.36, -0.018], [0.36, 0.018], [0.335, 0.04], [0.3, 0.045], [0, 0.045]].map(([x, y]) => new THREE.Vector2(x, y));
+  const g = new THREE.LatheGeometry(pts, 24);
+  const p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) uv.setXY(i, 0.5 + p.getX(i) / 0.74, 0.5 + p.getZ(i) / 0.74 * (p.getY(i) > 0 ? 1 : -1));
+  return g.rotateX(Math.PI / 2);
+})();
+const coinMat = new THREE.MeshStandardMaterial({ map: coinTex, metalness: 0.55, roughness: 0.3, emissive: '#c08a3a', emissiveMap: coinTex, emissiveIntensity: 0.45 });
+// Energiekugel: heller Kern, durchscheinende Hülle mit Randleuchten, ein ruhiger Ring
+const fresnelMat = (col, power = 2.2, base = 0.06) => new THREE.ShaderMaterial({
+  uniforms: { col: { value: new THREE.Color(col) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+  fragmentShader: `uniform vec3 col; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - max(dot(normalize(vN), normalize(vV)), 0.0), ${power.toFixed(2)}); gl_FragColor = vec4(col * (f * 1.1 + ${base.toFixed(3)}), 1.0); }`,
+});
+const G_ORB_SHELL = new THREE.SphereGeometry(0.3, 20, 14), G_ORB_CORE = new THREE.IcosahedronGeometry(0.13, 2);
+const G_ORB_RING = new THREE.TorusGeometry(0.4, 0.018, 6, 40);
+const orbMats = { shell: fresnelMat('#3fc8ff', 1.8, 0.1), core: basic('#ffffff'), ring: basic('#9fe8ff', { transparent: true, opacity: 0.8 }) };
+// Power-ups: klare 3D-Symbole in einer schwebenden Glaskapsel
+const G_PU_SHELL = new THREE.SphereGeometry(0.52, 24, 16);
+const G_PU_BASE = new THREE.TorusGeometry(0.33, 0.03, 8, 36).rotateX(Math.PI / 2);
+const PU_SYM = (() => {
+  const cap = (r, l) => new THREE.CapsuleGeometry(r, l, 4, 10);
+  const magnet = {
+    main: mergeGeo([[new THREE.TorusGeometry(0.17, 0.075, 10, 20, Math.PI), 0, 0.04, 0], [new THREE.CylinderGeometry(0.075, 0.075, 0.16, 12), -0.17, -0.04, 0], [new THREE.CylinderGeometry(0.075, 0.075, 0.16, 12), 0.17, -0.04, 0]]),
+    accent: mergeGeo([[new THREE.CylinderGeometry(0.077, 0.077, 0.1, 12), -0.17, -0.17, 0], [new THREE.CylinderGeometry(0.077, 0.077, 0.1, 12), 0.17, -0.17, 0]]),
+  };
+  const two = [];
+  for (let i = 0; i <= 10; i++) { const a = Math.PI * (0.95 - i * 0.12); two.push(new THREE.Vector3(0.09 + Math.cos(a) * 0.1, 0.08 + Math.sin(a) * 0.1, 0)); }
+  two.push(new THREE.Vector3(0.02, -0.17, 0));
+  const double = {
+    main: mergeGeo([[new THREE.TubeGeometry(new THREE.CatmullRomCurve3(two), 24, 0.045, 8)], [cap(0.045, 0.17), 0.1, -0.175, 0, 0, 0, Math.PI / 2], [new THREE.SphereGeometry(0.045, 8, 6), 0.02, -0.17, 0]]),
+    accent: mergeGeo([[cap(0.04, 0.19), -0.19, -0.08, 0, 0, 0, Math.PI / 4], [cap(0.04, 0.19), -0.19, -0.08, 0, 0, 0, -Math.PI / 4]]),
+  };
+  const shoe = new THREE.Shape().moveTo(-0.24, -0.1).lineTo(0.2, -0.1).quadraticCurveTo(0.29, -0.1, 0.28, -0.04).quadraticCurveTo(0.26, 0.0, 0.12, 0.02)
+    .lineTo(0.0, 0.08).lineTo(-0.12, 0.16).quadraticCurveTo(-0.22, 0.18, -0.24, 0.1).lineTo(-0.24, -0.1);
+  const boots = {
+    main: new THREE.ExtrudeGeometry(shoe, { depth: 0.14, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 3, curveSegments: 6 }).translate(0, 0.04, -0.07),
+    accent: mergeGeo([[roundPlate(-0.27, -0.15, 0.31, -0.09, 0.03, 0.18, 0.02), 0, 0.04, 0], [new THREE.ExtrudeGeometry(new THREE.Shape().moveTo(0, 0).quadraticCurveTo(-0.1, 0.18, -0.26, 0.2).quadraticCurveTo(-0.16, 0.12, -0.2, 0.06).quadraticCurveTo(-0.12, 0.06, 0, 0), { depth: 0.02, bevelEnabled: false }), -0.12, 0.13, 0.11]]),
+  };
+  const jet = {
+    main: mergeGeo([[cap(0.085, 0.22), -0.1, 0.02, 0], [cap(0.085, 0.22), 0.1, 0.02, 0], [roundPlate(-0.1, -0.08, 0.1, 0.12, 0.04, 0.04, 0.02), 0, 0.02, -0.06]]),
+    accent: mergeGeo([[new THREE.CylinderGeometry(0.05, 0.075, 0.08, 12), -0.1, -0.19, 0], [new THREE.CylinderGeometry(0.05, 0.075, 0.08, 12), 0.1, -0.19, 0], [new THREE.TorusGeometry(0.087, 0.018, 6, 16), -0.1, 0.1, 0, Math.PI / 2], [new THREE.TorusGeometry(0.087, 0.018, 6, 16), 0.1, 0.1, 0, Math.PI / 2]]),
+    flame: mergeGeo([[new THREE.ConeGeometry(0.05, 0.16, 10), -0.1, -0.31, 0, Math.PI], [new THREE.ConeGeometry(0.05, 0.16, 10), 0.1, -0.31, 0, Math.PI]]),
+  };
+  return { magnet, double, boots, jet };
+})();
+const puMats = {};
+function puMat(kind) {
+  if (!puMats[kind]) {
+    const col = POWERUPS[kind].color, c = new THREE.Color(col);
+    puMats[kind] = {
+      main: mat(col, { m: 0.35, r: 0.35, e: col, ei: 0.35 }),
+      accent: kind === 'magnet' ? mat('#e6e9f2', { m: 0.8, r: 0.25, e: '#555a66' }) : kind === 'boots' ? mat('#f4f4f8', { r: 0.5, e: '#666666' }) : mat('#3a3f55', { m: 0.7, r: 0.3, e: '#202330' }),
+      shell: fresnelMat('#' + c.clone().lerp(new THREE.Color('#ffffff'), 0.25).getHexString(), 2.4, 0.05),
+      base: basic(col),
+    };
+    if (kind === 'double') puMats[kind].accent = mat('#ffffff', { r: 0.4, e: '#9a9aa8' });
   }
-  return puIconMats[kind];
+  return puMats[kind];
 }
 const letterMats = {};
 function letterMat(ch) {
@@ -1848,12 +1909,14 @@ function letterMat(ch) {
   }) });
   return letterMats[ch];
 }
+const flameMat = basic('#ffb347', { transparent: true, opacity: 0.85 });
 function makeItem(it) {
   if (it.type === 'coin') return mesh(G_COIN, coinMat, 0, 0, 0, 1, 1, 1, false);
   const g = new THREE.Group();
   if (it.type === 'orb') {
-    g.add(mesh(G_ORB, basic('#dffaff'), 0, 0, 0, 1, 1, 1, false));
-    g.add(glow('#3fc8ff', 2.4, 0.9));
+    g.add(mesh(G_ORB_CORE, orbMats.core, 0, 0, 0, 1, 1, 1, false), mesh(G_ORB_SHELL, orbMats.shell, 0, 0, 0, 1, 1, 1, false));
+    const ring = mesh(G_ORB_RING, orbMats.ring, 0, 0, 0, 1, 1, 1, false); ring.rotation.x = 1.2; g.add(ring);
+    g.add(glow('#3fc8ff', 2.2, 0.8));
   } else if (it.type === 'letter') { // Platzhalter Buchstabe H-E-L-D – Feinschliff Welt-Agent
     g.add(glow('#ffd84a', 2.6, 0.7));
     const sp = new THREE.Sprite(letterMat(it.ch)); sp.scale.set(1.3, 1.3, 1); g.add(sp);
@@ -1861,11 +1924,16 @@ function makeItem(it) {
     g.add(mesh(G_GATE, M.gate, 0, 1.1, 0, 1, 1, 1, false));
     const gl = glow('#ffd84a', 3.2, 0.45); gl.position.y = 1.1; g.add(gl);
   } else {
-    const col = POWERUPS[it.kind].color;
-    g.add(mesh(G_PU, mat('#151838', { m: 0.6, r: 0.3 }), 0, 0, 0, 1, 1, 1, false));
-    g.add(mesh(G_RING, basic(col), 0, 0, 0, 1, 1, 1, false));
-    const icon = new THREE.Sprite(puIconMat(it.kind)); icon.scale.set(0.8, 0.8, 1); icon.position.z = 0.5; g.add(icon);
-    g.add(glow(col, 3, 0.7));
+    const k = it.kind, S = PU_SYM[k], m = puMat(k), col = POWERUPS[k].color;
+    const sym = new THREE.Group();
+    sym.add(mesh(S.main, m.main, 0, 0, 0, 1, 1, 1, false), mesh(S.accent, m.accent, 0, 0, 0, 1, 1, 1, false));
+    if (S.flame) sym.add(mesh(S.flame, flameMat, 0, 0, 0, 1, 1, 1, false));
+    sym.scale.setScalar(1.25);
+    g.add(sym);
+    const shell = mesh(G_PU_SHELL, m.shell, 0, 0, 0, 1, 1, 1, false); shell.renderOrder = 2; g.add(shell);
+    g.add(mesh(G_PU_BASE, m.base, 0, -0.41, 0, 1, 1, 1, false));
+    g.add(glow(col, 2.4, 0.32));
+    g.userData.sym = sym;
   }
   return g;
 }
@@ -1899,16 +1967,14 @@ function placeItem(it, m, t) {
   } else if (it.type === 'gate') {
     m.position.set(x, it.y, -it.z);
   } else if (it.type === 'orb') {
-    m.position.set(x, it.y + Math.sin(t * 4 + it.z) * 0.12, -it.z);
-    const s = 1 + Math.sin(t * 8) * 0.1; m.scale.set(s, s, s);
+    m.position.set(x, it.y + Math.sin(t * 3 + it.z) * 0.1, -it.z);
+    m.children[2].rotation.z = t * 0.8;
   } else {
-    m.position.set(x, it.y + Math.sin(t * 3 + it.z) * 0.15, -it.z);
-    m.children[1].rotation.set(t * 2, t * 1.4, 0);
+    m.position.set(x, it.y + Math.sin(t * 2.2 + it.z) * 0.12, -it.z);
+    m.userData.sym.rotation.y = Math.sin(t * 1.6 + it.z) * 0.45; // pendelt nur – Symbol bleibt von hinten lesbar
   }
 }
 
-// --- Helden in 3D ---
-// Weiche Körperteile: gedrehte Profile (Lathe) statt Würfel, Gelenke an Knie und Ellbogen
 function limbGeo(len, r0, r1) {
   const pts = [], n = 6;
   for (let i = 0; i <= n; i++) { const a = -Math.PI / 2 + (i / n) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(0.0005, Math.cos(a) * r1), -len + Math.sin(a) * r1)); }
