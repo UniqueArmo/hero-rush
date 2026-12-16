@@ -498,7 +498,7 @@ const gfxLevel = () => gfxMode === 'auto' ? gfxAuto : Number(gfxMode);
 const sfx = (() => {
   // Signalweg: Musik-Töne -> bus (je Start neu) -> lp (Tiefpass, Stimmung "Gefahr") -> musicGain -> master
   //            Effekte -> fxGain -> master. master = 0,5 bzw. 0 bei Stummschaltung.
-  let ac = null, master = null, musicGain = null, fxGain = null, lp = null, bus = null;
+  let ac = null, master = null, musicGain = null, fxGain = null, lp = null, bus = null, noiseBuf = null;
   let musicTimer = null, step = 0, nextT = 0, cur = 0, pending = -1, menuMode = false;
   let mCombo = false, mDanger = false, mPower = false;
   let muted = store.get('muted', false) === true;
@@ -514,29 +514,34 @@ const sfx = (() => {
       musicGain = ac.createGain(); musicGain.gain.value = musicLevel(); musicGain.connect(master);
       lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 12000; lp.Q.value = 0.7; lp.connect(musicGain);
       fxGain = ac.createGain(); fxGain.gain.value = volFx; fxGain.connect(master);
+      const len = Math.floor(ac.sampleRate * 0.8); noiseBuf = ac.createBuffer(1, len, ac.sampleRate); // Rauschen einmal erzeugen, dann wiederverwenden
+      const nd = noiseBuf.getChannelData(0); for (let i = 0; i < len; i++) nd[i] = Math.random() * 2 - 1;
     } catch (e) { ac = null; }
   }
   // Ein Ton zur absoluten Zeit t (ac.currentTime-Skala). Kein Oszillator, wenn stumm oder Ziel-Lautstärke 0.
-  function toneAt(t, freq, dur, type, vol, slideTo, dest) {
+  // atk: optionaler weicher Einsatz in s (gegen Knacken); Musik nutzt ihn nicht.
+  function toneAt(t, freq, dur, type, vol, slideTo, dest, atk) {
     if (!ac || muted) return;
     const d = dest || fxGain;
     if (d === fxGain ? volFx <= 0 : volMusic <= 0) return;
     const o = ac.createOscillator(), g = ac.createGain();
     o.type = type || 'square'; o.frequency.setValueAtTime(freq, t);
     if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
-    g.gain.setValueAtTime(vol || 0.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    if (atk) { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol || 0.2, t + atk); }
+    else g.gain.setValueAtTime(vol || 0.2, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g); g.connect(d); o.start(t); o.stop(t + dur + 0.03);
   }
-  function tone(freq, dur, type, vol, slideTo, when, dest) {
+  function tone(freq, dur, type, vol, slideTo, when, dest, atk) {
     if (!ac) return;
-    toneAt(ac.currentTime + (when || 0), freq, dur, type, vol, slideTo, dest);
+    toneAt(ac.currentTime + (when || 0), freq, dur, type, vol, slideTo, dest, atk);
   }
-  function noise(dur, vol) {
-    if (!ac || muted || volFx <= 0) return;
-    const len = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-    const src = ac.createBufferSource(), g = ac.createGain();
-    src.buffer = buf; g.gain.value = vol || 0.2; src.connect(g); g.connect(fxGain); src.start();
+  function noise(dur, vol) { // fallendes Rauschen wie bisher, aus dem gemeinsamen Puffer
+    if (!ac || muted || volFx <= 0 || !noiseBuf) return;
+    const t = ac.currentTime, src = ac.createBufferSource(), g = ac.createGain();
+    src.buffer = noiseBuf;
+    g.gain.setValueAtTime(vol || 0.2, t); g.gain.linearRampToValueAtTime(0, t + dur);
+    src.connect(g); g.connect(fxGain); src.start(t, Math.random() * 0.2); src.stop(t + dur + 0.02);
   }
 
   // ----- Musik: drei Stücke (Index = Viertel % 3, wie THEMES), je 16 Schritte x 4 Takte -----
@@ -620,13 +625,14 @@ const sfx = (() => {
       mCombo = !!combo; mPower = !!power;
       if (!!danger !== mDanger) { mDanger = !!danger; if (lp) lp.frequency.setTargetAtTime(mDanger ? 700 : 12000, ac.currentTime, 0.035); }
     },
-    coin(n = 0) { const k = 1 + Math.min(n, 24) * 0.02; tone(988 * k, 0.05, 'square', 0.12); tone(1319 * k, 0.09, 'square', 0.12, null, 0.045); },
-    jump() { tone(280, 0.16, 'square', 0.12, 650); },
-    slide() { noise(0.16, 0.12); },
+    coin(n = 0) { const k = 1 + Math.min(n, 24) * 0.02; tone(988 * k, 0.06, 'triangle', 0.2, null, 0, null, 0.004); tone(1319 * k, 0.11, 'square', 0.05, null, 0.045, null, 0.004); },
+    jump() { tone(280, 0.16, 'square', 0.1, 650, 0, null, 0.004); tone(140, 0.18, 'triangle', 0.22, 330, 0, null, 0.006); },
+    slide() { noise(0.16, 0.12); tone(210, 0.16, 'triangle', 0.16, 90, 0, null, 0.006); },
     orb() { tone(520, 0.25, 'sine', 0.3, 1040); },
+    near() { tone(1175, 0.09, 'sine', 0.2, 1568, 0, null, 0.004); tone(1568, 0.16, 'triangle', 0.14, null, 0.07, null, 0.004); }, // Haarscharf: kurzes helles Doppel-Pling
     power() { tone(180, 0.5, 'sawtooth', 0.18, 900); tone(360, 0.5, 'square', 0.08, 1500, 0.05); },
     pickup() { [660, 880, 1175].forEach((f, i) => tone(f, 0.12, 'triangle', 0.25, null, i * 0.07)); },
-    bump() { tone(160, 0.22, 'square', 0.22, 70); },
+    bump() { tone(160, 0.22, 'square', 0.17, 70, 0, null, 0.003); tone(90, 0.26, 'sine', 0.4, 42, 0, null, 0.004); },
     crash() { noise(0.5, 0.35); tone(180, 0.6, 'sawtooth', 0.22, 40); },
     letter(n = 1) { tone(660 * Math.pow(2, (n - 1) * 4 / 12), 0.18, 'triangle', 0.22, null); tone(990 * Math.pow(2, (n - 1) * 4 / 12), 0.22, 'sine', 0.14, null, 0.06); },
     warn() { tone(110, 0.45, 'sine', 0.3, 82); },
@@ -1214,7 +1220,7 @@ function nearBonus() {
   g.bonus += 25; g.near++;
   if (g.power <= 0) g.energy = Math.min(100, g.energy + 4 * upgMul('energy'));
   mEvent('near', 1);
-  if (g.nearToastT <= 0) { g.nearToastT = 4; sfx.orb(); toast('HAARSCHARF  +25', '#7fe6ff'); }
+  if (g.nearToastT <= 0) { g.nearToastT = 4; sfx.near(); toast('HAARSCHARF  +25', '#7fe6ff'); }
 }
 function smash(o) { o.gone = true; burst(laneX(o.lane), 1.2, 1.5, '#ffffff', 16); }
 function burst(x, y, z, col, n) {
