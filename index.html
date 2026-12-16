@@ -785,7 +785,7 @@ function worldSkin(o) { return WORLDS[o.w || 0].skin; }
 // makeLandmark(worldId, k): großes Kulissen-Objekt (THREE.Object3D, Ursprung = Boden) oder null. k = 0 erstes (großes) Wahrzeichen
 //   der Welt, k = 1, 2, … weitere alle 250 m. Platzierung: x = ±26 (Seite wechselt), Weltkoordinate z = -o.z; wird beim
 //   Verlassen hinter der Kamera entfernt. Pro Aufruf ein neues Objekt – Geometrien/Materialien bitte als Modul-Konstanten teilen.
-function makeLandmark(worldId, k) { return null; }
+function makeLandmark(worldId, k, side) { return lmMake(worldId, k, side); }
 // envForWorld(i, f): Umgebung (Boden, Rand-Kulisse, Nebel …) für Welt i mit Überblendung f (0–1) zur Welt i+1.
 //   Aufruf aus applyTheme nur bei Änderung (Schritte von 1/60), auch im Menü (i = 0). Standard: nichts tun.
 function envForWorld(i, f) {}
@@ -1750,6 +1750,333 @@ function placeMarks(g) {
   }
 }
 
+// ---------- Wahrzeichen ----------
+// Stilisierte Eigenbauten je Welt (nur Three.js-Grundformen, eigene Canvas-Texturen und Shader, nichts von außen).
+// makeLandmark(worldId, k) → k-tes Modell einer Welt (THREE.Group, gecacht) oder null.
+// updateLandmarks(dist, t, dt) platziert die Modelle der aktuellen und nächsten Welt am Rand bzw. im Hintergrund.
+// Jedes Modell besteht aus wenigen zusammengeführten Meshes (Farbe je Ecke) → wenige Draw-Calls.
+
+// Nebel für weite Kulissen abschwächen: ein 300 m entfernter Turm soll im Dunst stehen, nicht verschwinden
+function lmFog(m, k = 'lmfog') {
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>',
+      '#ifdef USE_FOG\n  float fogFactor = smoothstep(fogNear * 1.6, fogFar * 2.6, vFogDepth) * 0.78;\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);\n#endif');
+  };
+  m.customProgramCacheKey = () => k;
+  return m;
+}
+// Fachwerk-Textur (Gitterturm): Rahmen + Andreaskreuz, Rest durchsichtig
+const LM_LATTICE = canvasTex(64, 64, (c, w, h) => {
+  c.clearRect(0, 0, w, h); c.strokeStyle = '#ffffff'; c.lineCap = 'square';
+  c.lineWidth = 9; c.strokeRect(0, 0, w, h);
+  c.lineWidth = 6; c.beginPath(); c.moveTo(0, 0); c.lineTo(w, h); c.moveTo(w, 0); c.lineTo(0, h); c.stroke();
+}, true);
+const LM_SOLID = lmFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.06 }));
+const LM_LIT = lmFog(new THREE.MeshBasicMaterial({ vertexColors: true }));
+const LM_LAT = lmFog(new THREE.MeshStandardMaterial({ vertexColors: true, map: LM_LATTICE, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.6, metalness: 0.25 }));
+const LM_KIND = { solid: LM_SOLID, lit: LM_LIT, lat: LM_LAT };
+const LMG = {
+  cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 16).translate(0, 0.5, 0),
+  cyl8: new THREE.CylinderGeometry(0.5, 0.5, 1, 8).translate(0, 0.5, 0),
+  cone: new THREE.ConeGeometry(0.5, 1, 16).translate(0, 0.5, 0),
+  pyr: new THREE.ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0),
+  sph: new THREE.SphereGeometry(0.5, 18, 12),
+  hemi: new THREE.SphereGeometry(0.5, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+  circ: new THREE.CircleGeometry(0.5, 32),
+  box: new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
+};
+const _lmM = new THREE.Matrix4(), _lmQ = new THREE.Quaternion(), _lmE = new THREE.Euler(), _lmV = new THREE.Vector3(), _lmS = new THREE.Vector3();
+const _lmN = new THREE.Matrix3(), _lmC = new THREE.Color(), _lmP = new THREE.Vector3();
+// Sammler: Teile mit Farbe + Lage, am Ende je Material zu EINEM Mesh zusammengeführt
+class LmBuild {
+  constructor() { this.parts = { solid: [], lit: [], lat: [] }; }
+  add(geo, col, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0, kind = 'solid') {
+    _lmM.compose(_lmV.set(x, y, z), _lmQ.setFromEuler(_lmE.set(rx, ry, rz, 'YXZ')), _lmS.set(sx, sy, sz));
+    this.parts[kind].push({ geo, col, m: _lmM.clone() }); return this;
+  }
+  // Bequeme Formen: Unterkante bei y
+  box(col, x, y, z, w, h, d, ry = 0, kind) { return this.add(LMG.box, col, x, y, z, w, h, d, 0, ry, 0, kind); }
+  cyl(col, x, y, z, r, h, kind, seg8) { return this.add(seg8 ? LMG.cyl8 : LMG.cyl, col, x, y, z, r * 2, h, r * 2, 0, 0, 0, kind); }
+  cone(col, x, y, z, r, h, kind) { return this.add(LMG.cone, col, x, y, z, r * 2, h, r * 2, 0, 0, 0, kind); }
+  pyr(col, x, y, z, w, h, d, ry = 0) { return this.add(LMG.pyr, col, x, y, z, w, h, d ?? w, 0, ry, 0); }
+  sph(col, x, y, z, sx, sy, sz, kind) { return this.add(LMG.sph, col, x, y, z, sx, sy ?? sx, sz ?? sx, 0, 0, 0, kind); }
+  geo(geo, col, kind = 'solid') { this.parts[kind].push({ geo, col, m: null }); return this; }
+  build() {
+    const g = new THREE.Group();
+    for (const k in this.parts) if (this.parts[k].length) {
+      const me = new THREE.Mesh(lmMerge(this.parts[k]), LM_KIND[k]);
+      me.matrixAutoUpdate = false; g.add(me);
+    }
+    return g;
+  }
+}
+function lmMerge(list) {
+  let nv = 0, ni = 0;
+  for (const p of list) { nv += p.geo.attributes.position.count; ni += p.geo.index ? p.geo.index.count : p.geo.attributes.position.count; }
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
+  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  let vo = 0, io = 0;
+  for (const p of list) {
+    const ga = p.geo.attributes, n = ga.position.count;
+    _lmC.set(p.col);
+    if (p.m) _lmN.getNormalMatrix(p.m);
+    for (let i = 0; i < n; i++) {
+      _lmP.fromBufferAttribute(ga.position, i); if (p.m) _lmP.applyMatrix4(p.m); _lmP.toArray(pos, (vo + i) * 3);
+      if (ga.normal) { _lmP.fromBufferAttribute(ga.normal, i); if (p.m) _lmP.applyMatrix3(_lmN).normalize(); _lmP.toArray(nor, (vo + i) * 3); }
+      col[(vo + i) * 3] = _lmC.r; col[(vo + i) * 3 + 1] = _lmC.g; col[(vo + i) * 3 + 2] = _lmC.b;
+      if (ga.uv) { uv[(vo + i) * 2] = ga.uv.getX(i); uv[(vo + i) * 2 + 1] = ga.uv.getY(i); }
+    }
+    if (p.geo.index) { const a = p.geo.index.array; for (let i = 0; i < a.length; i++) idx[io++] = a[i] + vo; }
+    else for (let i = 0; i < n; i++) idx[io++] = vo + i;
+    vo += n;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.computeBoundingSphere();
+  return geo;
+}
+// Vierkant-Stumpf von Mittelpunkt a (halbe Breite ha) nach b (hb), offen; UV so, dass Fachwerkfelder etwa quadratisch sind
+function lmFrustum(ax, ay, az, ha, bx, by, bz, hb, cells = 0) {
+  const P = [], N = [], U = [], I = [];
+  const len = Math.hypot(bx - ax, by - ay, bz - az), rep = cells || Math.max(1, Math.round(len / (ha + hb)));
+  const cs = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+  for (let s = 0; s < 4; s++) {
+    const [x0, z0] = cs[s], [x1, z1] = cs[(s + 1) % 4], o = P.length / 3;
+    const v = [[ax + x0 * ha, ay, az + z0 * ha], [ax + x1 * ha, ay, az + z1 * ha], [bx + x1 * hb, by, bz + z1 * hb], [bx + x0 * hb, by, bz + z0 * hb]];
+    a.fromArray(v[0]); b.fromArray(v[1]); c.fromArray(v[3]);
+    e1.subVectors(b, a); e2.subVectors(c, a); const nn = e2.cross(e1).normalize();
+    for (const q of v) { P.push(...q); N.push(nn.x, nn.y, nn.z); }
+    U.push(0, 0, 1, 0, 1, rep, 0, rep);
+    I.push(o, o + 2, o + 1, o, o + 3, o + 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  g.setIndex(I); return g;
+}
+// Bogenform (Rechteck mit Rundbogen-Öffnung), als Extrusion: Breite w, Höhe h, Öffnung ow, Kämpferhöhe oh
+function lmArchShape(w, h, ow, oh) {
+  const s = new THREE.Shape();
+  s.moveTo(-w / 2, 0); s.lineTo(-ow / 2, 0); s.lineTo(-ow / 2, oh);
+  s.absarc(0, oh, ow / 2, Math.PI, 0, true);
+  s.lineTo(ow / 2, 0); s.lineTo(w / 2, 0); s.lineTo(w / 2, h); s.lineTo(-w / 2, h); s.lineTo(-w / 2, 0);
+  return s;
+}
+const lmGeoCache = {};
+function lmArchGeo(w, h, ow, oh, d, seg = 8) {
+  const k = [w, h, ow, oh, d, seg].join('_');
+  return lmGeoCache[k] || (lmGeoCache[k] = new THREE.ExtrudeGeometry(lmArchShape(w, h, ow, oh), { depth: d, bevelEnabled: false, curveSegments: seg }).translate(0, 0, -d / 2));
+}
+function lmTorus(R, r, rs, ts, arc) {
+  const k = ['t', R, r, rs, ts, arc].join('_');
+  return lmGeoCache[k] || (lmGeoCache[k] = new THREE.TorusGeometry(R, r, rs, ts, arc));
+}
+function lmLathe(pts, seg = 20) { return new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg); }
+function lmTube(pts, r, seg = 24, rs = 6) { return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), seg, r, rs, false); }
+// weiches Leuchten (nutzt glow() der Szene) mit abgeschwächtem Nebel
+function lmGlow(g, col, s, x, y, z, o = 0.9) { const gl = glow(col, s, o); gl.position.set(x, y, z); g.add(gl); return gl; }
+// Nische: Rechteck mit Rundbogen oben (Breite w, Gesamthöhe h)
+function lmNicheGeo(w, h) {
+  const k = ['n', w, h].join('_');
+  if (lmGeoCache[k]) return lmGeoCache[k];
+  const s = new THREE.Shape(), r = w / 2;
+  s.moveTo(-r, 0); s.lineTo(r, 0); s.lineTo(r, h - r); s.absarc(0, h - r, r, 0, Math.PI, false); s.lineTo(-r, 0);
+  return (lmGeoCache[k] = new THREE.ShapeGeometry(s, 10));
+}
+const G_LM_GOLD = '#d9b24c';
+
+// ===== 1 Paris =====
+function lmEiffel() {
+  const b = new LmBuild(), C = '#8c6a4a', D = '#6a4e36', L = '#ffd58a';
+  // vier geschwungene Füße (je zwei Stümpfe, nach innen geneigt)
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    b.geo(lmFrustum(sx * 11.5, 0, sz * 11.5, 2.4, sx * 9.2, 7, sz * 9.2, 2.1, 2), C, 'lat');
+    b.geo(lmFrustum(sx * 9.2, 7, sz * 9.2, 2.1, sx * 7.0, 14, sz * 7.0, 1.9, 2), C, 'lat');
+    b.box(D, sx * 11.5, 0, sz * 11.5, 5.4, 0.6, 5.4);
+  }
+  // große Bögen zwischen den Füßen
+  for (let s = 0; s < 4; s++) {
+    const ry = s * Math.PI / 2, ox = Math.sin(ry) * 9.6, oz = Math.cos(ry) * 9.6;
+    b.add(lmTorus(1, 0.05, 5, 24, Math.PI), C, ox, 0.5, oz, 8.6, 11.5, 8.6, 0, ry, 0);
+  }
+  // erste Plattform
+  b.box(D, 0, 13.6, 0, 18.5, 1.6, 18.5); b.box(C, 0, 15.2, 0, 17.6, 0.7, 17.6);
+  b.box(L, 0, 14.0, 0, 18.7, 0.25, 18.7, 0, 'lit');
+  // Mittelteil
+  b.geo(lmFrustum(0, 15.9, 0, 7.2, 0, 26, 0, 4.6, 4), C, 'lat');
+  b.geo(lmFrustum(0, 26, 0, 4.6, 0, 35, 0, 3.2, 3), C, 'lat');
+  b.box(D, 0, 35, 0, 8.6, 1.2, 8.6); b.box(L, 0, 35.3, 0, 8.8, 0.22, 8.8, 0, 'lit');
+  // Spitze, leicht eingezogen
+  const up = [[36.2, 2.9], [46, 1.95], [55, 1.35], [63, 0.98], [68.5, 0.8]];
+  for (let i = 0; i < up.length - 1; i++) b.geo(lmFrustum(0, up[i][0], 0, up[i][1], 0, up[i + 1][0], 0, up[i + 1][1], 0), C, 'lat');
+  b.box(D, 0, 68.5, 0, 2.6, 2.2, 2.6); b.box(L, 0, 69.2, 0, 2.7, 0.6, 2.7, 0, 'lit');
+  b.add(LMG.hemi, D, 0, 70.7, 0, 2.2, 1.6, 2.2);
+  b.cyl(D, 0, 71.4, 0, 0.22, 7);
+  const g = b.build();
+  lmGlow(g, '#ffe6a8', 6, 0, 78.8, 0, 0.9);
+  return g;
+}
+function lmArc() {
+  const b = new LmBuild(), C = '#dccdaa', D = '#c2b08a', S = '#6d6250';
+  b.add(lmArchGeo(24, 22, 9, 11, 11, 12), C);
+  // Seitendurchgang (quer) als dunkle Bogennische auf beiden Schmalseiten
+  for (const sx of [-1, 1]) b.add(lmNicheGeo(4.6, 9.2), S, sx * 12.04, 0, 0, 1, 1, 1, 0, sx * Math.PI / 2, 0);
+  // Reliefs auf den Pfeilern, Gesims, Attika
+  for (const sz of [-1, 1]) for (const sx of [-1, 1]) {
+    b.box(D, sx * 8.2, 2.5, sz * 5.6, 4.4, 6.5, 0.3);
+    b.box(D, sx * 8.2, 13.5, sz * 5.6, 4.6, 4.5, 0.3);
+  }
+  b.box(D, 0, 18.6, 0, 24.2, 0.6, 11.4);
+  b.box(D, 0, 21.6, 0, 25.4, 1.3, 12.4);
+  b.box(C, 0, 22.9, 0, 24, 3.6, 11);
+  b.box(D, 0, 26.5, 0, 24.6, 0.7, 11.6);
+  for (let i = -5; i <= 5; i++) b.box(D, i * 2.1, 23.6, 5.55, 0.9, 1.8, 0.15);
+  return b.build();
+}
+
+// ===== 2 London =====
+function lmClockFace(b, x, y, z, ry, r) {
+  const nx = Math.sin(ry), nz = Math.cos(ry);
+  b.add(LMG.circ, '#fff2c8', x + nx * 0.05, y, z + nz * 0.05, r * 2, r * 2, 1, 0, ry, 0, 'lit');
+  b.add(lmTorus(1, 0.09, 5, 28), '#2c2a30', x + nx * 0.1, y, z + nz * 0.1, r, r, r, 0, ry, 0);
+  // Zeiger (stehen still, z. B. zehn nach zehn)
+  const hx = Math.cos(ry), hz = -Math.sin(ry);
+  b.add(LMG.box, '#2c2a30', x + nx * 0.16 - hx * r * 0.2, y + r * 0.12, z + nz * 0.16 - hz * r * 0.2, 0.18, r * 0.55, 0.06, 0, ry, 0.95);
+  b.add(LMG.box, '#2c2a30', x + nx * 0.18 + hx * r * 0.15, y + r * 0.05, z + nz * 0.18 + hz * r * 0.15, 0.14, r * 0.8, 0.06, 0, ry, -0.6);
+}
+function lmBigBen() {
+  const b = new LmBuild(), C = '#cfae72', D = '#a98a55', R = '#2f3b4c', G = '#d8b24a', W = '#ffd890';
+  // Parlament: langer Block entlang der Strecke mit Zinnen-Türmchen
+  b.box(C, 0, 0, -28, 14, 13, 52);
+  b.box(R, 0, 13, -28, 12, 3, 50);
+  for (let i = 0; i < 17; i++) {
+    const z = -2.5 - i * 3.1;
+    for (const sx of [-1, 1]) { b.box(D, sx * 7.1, 0, z, 0.7, 15.5, 0.7); b.pyr(D, sx * 7.1, 15.5, z, 0.9, 2.2); }
+    b.box(W, -7.04, 3, z - 1.5, 0.1, 2.2, 1.1, 0, 'lit'); b.box(W, -7.04, 8, z - 1.5, 0.1, 2.2, 1.1, 0, 'lit');
+  }
+  // Viktoria-Turm am anderen Ende
+  b.box(C, 0, 0, -56, 11, 34, 11); b.box(R, 0, 34, -56, 10, 2, 10);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) { b.box(D, sx * 5, 0, -56 + sz * 5, 1.4, 37, 1.4); b.pyr(D, sx * 5, 37, -56 + sz * 5, 1.6, 3.5); }
+  for (let i = 0; i < 4; i++) b.box(W, -5.55, 6 + i * 7, -56, 0.1, 3.4, 1.4, 0, 'lit');
+  // Uhrturm
+  b.box(C, 0, 0, 0, 7.4, 46, 7.4);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(D, sx * 3.55, 0, sz * 3.55, 0.8, 46, 0.8);
+  for (let s = 0; s < 4; s++) { const ry = s * Math.PI / 2; for (const o of [-1.3, 0, 1.3]) b.add(LMG.box, D, Math.sin(ry) * 3.75 + Math.cos(ry) * o, 6, Math.cos(ry) * 3.75 - Math.sin(ry) * o, 0.35, 38, 0.2, 0, ry, 0); }
+  for (let i = 0; i < 6; i++) b.box(D, 0, 6 + i * 7, 0, 7.8, 0.4, 7.8);
+  b.box(D, 0, 46, 0, 8.6, 1, 8.6);
+  b.box(C, 0, 47, 0, 8.2, 8.6, 8.2);
+  for (let s = 0; s < 4; s++) { const ry = s * Math.PI / 2; lmClockFace(b, Math.sin(ry) * 4.12, 51.3, Math.cos(ry) * 4.12, ry, 3.1); }
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) { b.box(D, sx * 4, 47, sz * 4, 0.9, 10.5, 0.9); b.pyr(G, sx * 4, 57.5, sz * 4, 1.0, 2.6); }
+  b.box(D, 0, 55.6, 0, 8.8, 0.8, 8.8);
+  b.box(C, 0, 56.4, 0, 6.6, 4.6, 6.6);
+  for (let s = 0; s < 4; s++) { const ry = s * Math.PI / 2; for (const o of [-1.6, 0, 1.6]) b.add(LMG.box, '#3a2e22', Math.sin(ry) * 3.32 + Math.cos(ry) * o, 57.1, Math.cos(ry) * 3.32 - Math.sin(ry) * o, 0.9, 3, 0.1, 0, ry, 0); }
+  b.pyr(R, 0, 61, 0, 7.4, 11);
+  b.box(G, 0, 61, 0, 7.5, 0.4, 7.5);
+  b.cyl(G, 0, 71.5, 0, 0.25, 4.5);
+  b.sph(G, 0, 72.2, 0, 0.9);
+  return b.build();
+}
+function lmTowerBridge() {
+  const b = new LmBuild(), C = '#cdb88e', D = '#a89270', R = '#3e4f63', B = '#4d86c4', W = '#f2f4f8', L = '#ffe3a0';
+  const tower = (z) => {
+    b.box(D, 0, -2, z, 11, 8, 11);
+    b.box(C, 0, 6, z, 8, 24, 8);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      b.add(LMG.cyl8, C, sx * 3.7, 6, z + sz * 3.7, 2.4, 27, 2.4);
+      b.add(LMG.cone, R, sx * 3.7, 33, z + sz * 3.7, 2.8, 4.2, 2.8);
+      b.cyl(G_LM_GOLD, sx * 3.7, 37.2, z + sz * 3.7, 0.08, 1.4);
+    }
+    b.pyr(R, 0, 30, z, 8.4, 9.5);
+    b.cyl(G_LM_GOLD, 0, 39.5, z, 0.12, 2.2);
+    for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) b.add(LMG.box, L, sx * 4.02, 10 + i * 6.5, z, 0.08, 3.2, 1.4, 0, 0, 0, 'lit');
+    b.box(D, 0, 18, z, 8.6, 0.6, 8.6); b.box(D, 0, 29.4, z, 8.6, 0.6, 8.6);
+  };
+  tower(-16); tower(16);
+  // obere Fußgängerstege
+  for (const sx of [-1.8, 1.8]) { b.box(B, sx, 25.4, 0, 1.6, 2.6, 24); b.box(W, sx, 25.2, 0, 1.7, 0.3, 24); }
+  // Fahrbahn (Klappbrücke unten) und Seitenfelder
+  b.box(B, 0, 6.2, 0, 7, 1.0, 24); b.box(W, 0, 7.2, 0, 7.2, 0.25, 24);
+  for (const sz of [-1, 1]) { b.box(B, 0, 6.2, sz * 34, 7, 1.0, 26); b.box(D, 0, -2, sz * 47, 9, 9, 3); }
+  // Hängeketten von den Türmen zu den Ufern
+  for (const sz of [-1, 1]) for (const sx of [-3.4, 3.4]) {
+    b.geo(lmTube([[sx, 22, sz * 20], [sx, 16, sz * 27], [sx, 11.5, sz * 35], [sx, 8, sz * 46]], 0.32, 20, 6), B);
+    for (let i = 0; i < 5; i++) { const zz = sz * (23 + i * 4.6); b.box(W, sx, 7.2, zz, 0.12, Math.max(0.5, 22 - (3 + i * 4.6) * 0.54 - 7.2), 0.12); }
+  }
+  return b.build();
+}
+
+// ===== 3 Rom =====
+function lmColosseum() {
+  const b = new LmBuild(), C = '#d9bf8f', D = '#bba077', S = '#8a7356';
+  const A = 30, Bz = 24, N = 40, tiers = [[0, 9, 6.0], [9, 8.5, 5.6], [17.5, 8.2, 5.4]];
+  for (let i = 0; i < N; i++) {
+    const a0 = (i / N) * Math.PI * 2, a1 = ((i + 1) / N) * Math.PI * 2, am = (a0 + a1) / 2;
+    const x0 = Math.cos(a0) * A, z0 = Math.sin(a0) * Bz, x1 = Math.cos(a1) * A, z1 = Math.sin(a1) * Bz;
+    const xm = (x0 + x1) / 2, zm = (z0 + z1) / 2, w = Math.hypot(x1 - x0, z1 - z0) + 0.05, ry = Math.atan2(x1 - x0, z1 - z0) - Math.PI / 2;
+    // eingestürzte Seite: auf einer Hälfte fehlen die oberen Ränge stufenweise
+    const ruin = Math.sin(am - 0.7);
+    const nt = ruin > 0.55 ? 1 : ruin > 0.2 ? 2 : 3;
+    for (let t = 0; t < nt; t++) {
+      const [y, h, oh] = tiers[t];
+      b.add(lmArchGeo(w, h, w * 0.56, oh - w * 0.28, 2.2, 6), t % 2 ? C : D, xm, y, zm, 1, 1, 1, 0, ry, 0);
+      b.add(LMG.box, S, xm * 1.0, y + h - 0.6, zm * 1.0, w, 0.6, 2.6, 0, ry, 0);
+    }
+    if (nt === 3) {
+      b.add(LMG.box, C, xm, 25.7, zm, w, 5.2, 2.2, 0, ry, 0);
+      if (i % 2 === 0) b.add(LMG.box, S, xm * 1.035, 27.4, zm * 1.035, 0.9, 1.1, 0.2, 0, ry, 0);
+      b.add(LMG.box, D, xm, 30.9, zm, w, 0.7, 2.6, 0, ry, 0);
+    } else if (nt === 2) {
+      b.add(LMG.box, C, xm, 17.5, zm, w, 1.5 + (i % 3) * 1.4, 2.2, 0, ry, 0);
+    }
+    // Innenränge (Zuschauerstufen) als schräge Platten
+    const r2 = 0.72, ry2 = ry;
+    b.add(LMG.box, S, xm * r2, 0, zm * r2, w * r2, nt === 1 ? 8 : 15, 6, 0, ry2, 0);
+  }
+  // Arena-Boden
+  b.add(LMG.cyl, '#b89c6e', 0, 0, 0, A * 1.5, 0.6, Bz * 1.5);
+  return b.build();
+}
+function lmForum() {
+  const b = new LmBuild(), C = '#e2d2b0', D = '#c4b28e', S = '#9c8a6a';
+  const col = (x, z, h, broken) => {
+    b.box(D, x, 0, z, 2.6, 0.9, 2.6); b.cyl(C, x, 0.9, z, 1.0, h - (broken ? 0 : 1.8));
+    if (!broken) { b.cyl(D, x, h - 0.9, z, 1.25, 0.5); b.box(D, x, h - 0.4, z, 2.8, 0.9, 2.8); }
+  };
+  // Tempelfront mit Gebälk
+  b.box(S, 0, 0, 0, 26, 2.2, 12);
+  for (let i = 0; i < 6; i++) col(-10.5 + i * 4.2, 3.6, 17, false);
+  for (let i = 0; i < 3; i++) col(-10.5 + i * 4.2, -3.6, i === 2 ? 10 : 17, i === 2);
+  for (const z of [3.6]) { b.box(C, 0, 17, z, 25, 1.8, 3.2); b.box(D, 0, 18.8, z, 25.6, 0.8, 3.6); }
+  for (let i = 0; i < 6; i++) b.box(D, -10.5 + i * 4.2, 2.2, 3.6, 2.6, 0.7, 2.6);
+  b.box(C, -6.3, 17, -0.2, 12.4, 1.8, 2.6);
+  // einzelne Säulen und Trümmer
+  col(19, -6, 14, false); col(24, 2, 8, true);
+  b.add(LMG.cyl, C, 21, 0.9, 9, 1.9, 7, 1.9, Math.PI / 2, 0.4, 0);
+  b.box(D, -18, 0, 6, 3, 1.4, 2.2, 0.3); b.box(D, -16, 0, -5, 2.2, 1, 2.2, 0.8);
+  return b.build();
+}
+
+// ===== Verzeichnis: welche Modelle in welcher Welt, wo am Rand =====
+// x: seitlicher Abstand (Vorzeichen = Seite), at: Anteil der Weltstrecke, ry: Drehung, lo: auch auf Grafik "Niedrig"
+const LM_DEFS = {
+  paris: [{ make: lmEiffel, x: -44, at: 0.3, ry: 0.35, lo: true }, { make: lmArc, x: 36, at: 0.68, ry: -0.25 }],
+  london: [{ make: lmBigBen, x: -30, at: 0.3, ry: 0, lo: true }, { make: lmTowerBridge, x: 44, at: 0.68, ry: 0 }],
+  rom: [{ make: lmColosseum, x: 58, at: 0.3, ry: 0.2, lo: true }, { make: lmForum, x: -32, at: 0.66, ry: 1.3 }],
+};
+const lmCache = {};
+function lmMake(worldId, k = 0) {
+  const d = LM_DEFS[worldId]; if (!d || !d[k]) return null;
+  const key = worldId + ':' + k;
+  if (!lmCache[key]) { const g = d[k].make(); g.userData.def = d[k]; g.visible = false; lmCache[key] = g; }
+  return lmCache[key];
+}
+// ---------- Ende Wahrzeichen ----------
 // --- Gebäude ---
 // Fassaden-Kachel = 4 Achsen × 4 Geschosse (wiederholbar), Fenster mit Rahmen/Sims, beleuchtete Fenster als Leuchtkarte
 const FLOOR_H = 3.0, BAY_W = 2.4, GF_H = 4.0, TILE_U = 4 * BAY_W, TILE_V = 4 * FLOOR_H;
