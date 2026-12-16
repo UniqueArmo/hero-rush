@@ -627,10 +627,21 @@ function addBuildingPair(z, list) {
 const PAT_LEN = { slalom: 3, roof: 1, rsr: 3, breath: 5, hero: 10 };
 const HELD = ['H', 'E', 'L', 'D'];
 const pickOf = a => a[Math.floor(Math.random() * a.length)];
-function startPattern(prevFree) {
+// Viertel mit Spielcharakter (Index wie THEMES): gleiche Gesamtdichte (58 % belegt je Würfel), andere Mischung
+//   bar/barrier/bus: Wahrscheinlichkeit je Spur-Würfel; crate: Anteil Barriere → Kiste; ramp: Bus mit Rampe; pat: Muster-Gewichte
+const ZONE_STYLE = [
+  { name: 'Abendviertel', barrier: 0.22, bar: 0.15, bus: 0.21, crate: 0.25, ramp: 0.40, pat: { slalom: 1, roof: 1, rsr: 1 } },   // ausgewogen
+  { name: 'Neonviertel', barrier: 0.15, bar: 0.12, bus: 0.31, crate: 0.15, ramp: 0.55, pat: { slalom: 2, roof: 2, rsr: 0.5 } }, // Busse, Slalom, Dachläufe
+  { name: 'Morgenviertel', barrier: 0.18, bar: 0.24, bus: 0.16, crate: 0.45, ramp: 0.30, pat: { slalom: 0.6, roof: 0.5, rsr: 2.2 } }, // Balken, Kisten, Rolle–Sprung–Rolle
+];
+const zoneStyle = zone => ZONE_STYLE[((zone % ZONE_STYLE.length) + ZONE_STYLE.length) % ZONE_STYLE.length];
+function startPattern(prevFree, st) {
   const g = game;
   const ids = g.rows >= 20 ? ['slalom', 'roof', 'rsr'] : ['slalom', 'rsr'];
-  const P = { id: pickOf(ids), step: 0 };
+  const wsum = ids.reduce((a, id) => a + st.pat[id], 0);
+  let r = Math.random() * wsum, id = ids[ids.length - 1];
+  for (const k of ids) { r -= st.pat[k]; if (r < 0) { id = k; break; } }
+  const P = { id, step: 0 };
   if (P.id === 'slalom') {
     const okA = prevFree.some(l => l !== 0), okB = prevFree.some(l => l !== 2);
     P.seq = okA && (!okB || Math.random() < 0.5) ? [0, 1, 2] : [2, 1, 0];
@@ -658,7 +669,8 @@ function spawnRow(z) {
   const bossRow = !!(g.boss || g.bossQ);
   if (!bossRow && !g.pat && g.breathQ) { g.breathQ = false; g.pat = { id: 'breath', step: 0 }; }
   if (!bossRow && !g.pat && g.heroQ) { g.heroQ = false; g.pat = { id: 'hero', step: 0 }; } // Heldenlauf: freie Strecke mit Münzen auf allen Spuren
-  if (!bossRow && !g.pat && g.rows >= 12 && --g.patIn <= 0) startPattern(prevFree);
+  const st = zoneStyle(zone);
+  if (!bossRow && !g.pat && g.rows >= 12 && --g.patIn <= 0) startPattern(prevFree, st);
 
   let types, roofRow = false, noRamp = false, coinLane = null, arc = true, extras = true, onlyLane = null;
   const P = bossRow ? null : g.pat;
@@ -692,7 +704,8 @@ function spawnRow(z) {
     for (let i = 0; i < 3; i++) {
       const r = Math.random();
       let t = 'none';
-      if (r < 0.22 + 0.05 * df) t = 'barrier'; else if (r < 0.37 + 0.09 * df) t = 'bar'; else if (r < 0.58 + 0.12 * df) t = 'bus'; // freie Spur je Würfel: 42 % → 30 %
+      const m = 1 + 0.207 * df, a = st.barrier * m, b = a + st.bar * m, c = b + st.bus * m; // freie Spur je Würfel: 42 % → 30 %
+      if (r < a) t = 'barrier'; else if (r < b) t = 'bar'; else if (r < c) t = 'bus';
       types.push(t);
     }
     if (easy) { const keep = Math.floor(Math.random() * 3); for (let i = 0; i < 3; i++) if (i !== keep) types[i] = 'none'; }
@@ -700,7 +713,7 @@ function spawnRow(z) {
     if (types.every(t => t === 'bus')) types[Math.floor(Math.random() * 3)] = 'none';
     if (types.filter(t => t === 'bus').length === 2 && Math.random() < 0.5 - 0.25 * df) types[types.indexOf('bus')] = 'none'; // später mehr Doppel-Busse
     // Kistenstapel: ab Reihe 10 wird eine Barriere mit 25 % zur Kiste (höchstens eine je Reihe)
-    if (g.rows >= 10) { const bl = types.indexOf('barrier'); if (bl >= 0 && Math.random() < 0.25) types[bl] = 'crate'; }
+    if (g.rows >= 10) { const bl = types.indexOf('barrier'); if (bl >= 0 && Math.random() < st.crate) types[bl] = 'crate'; }
   }
   // Fairness (auch als Sicherheitsnetz für Muster): eine Spur, die in der letzten Reihe frei war, bleibt frei
   if (!prevFree.some(l => types[l] === 'none')) { types[pickOf(prevFree)] = 'none'; roofRow = false; }
@@ -720,7 +733,7 @@ function spawnRow(z) {
     if (t === 'bar') g.obs.push({ type: t, lane, z, len: 0.4, y0: 1.45, h: 2.3 });
     if (t === 'bus') {
       g.obs.push({ type: t, lane, z, len: 12, h: 3.1, hue: [48, 200, 350][Math.floor(Math.random()*3)] });
-      if (!noRamp && g.rows > 5 && Math.random() < 0.4) { // Rampe aufs Dach + Münzen oben
+      if (!noRamp && g.rows > 5 && Math.random() < st.ramp) { // Rampe aufs Dach + Münzen oben
         g.obs.push({ type: 'ramp', lane, z: z - 4, len: 4, h: 3.1 });
         for (let k = 0; k < 5; k++) g.items.push({ type: 'coin', lane, z: z + 1.5 + k * 2.2, y: 4.0 });
       }
@@ -833,7 +846,7 @@ function activatePower() {
   if (B && B.phase === 'fight') { // jede Superkraft vertreibt Dr. Krake
     B.hit = true; B.phase = 'out'; B.t = 0; B.atk = null; B.k = 0;
     for (let k = 0; k < 20; k++) game.items.push({ type: 'coin', lane: 1, z: 10 + k * 2.4, y: 0.9 });
-    game.bonus += 300; game.krakes++; game.bossAt = game.dist + 1800; mEvent('krake', 1);
+    game.bonus += 300; game.krakes++; game.bossAt = game.dist + 3000; mEvent('krake', 1);
     toast('DR. KRAKE VERTRIEBEN', '#ffd84a'); sfx.unlock();
   }
 }
