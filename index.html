@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
 <meta name="claude:search" content="Hero Rush is an endless runner game in the style of a three-lane subway runner, played with swipes or arrow keys. The player picks one of four original superheroes, each with a special power, and dodges barriers, beams and buses while collecting coins. Colourful sunset city with a chasing octopus robot villain.">
-<style>@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}</style>
+<style>@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}} body.calm *,body.calm *::before,body.calm *::after{animation:none!important}</style>
 <style>
   /* ---------- Design-System: Farben, Abstände, Radien, Schrift ---------- */
   :root {
@@ -81,8 +81,47 @@
   .menurow { display:flex; gap:var(--s3); width:100%; }
   .tile { flex:1; min-width:0; min-height:60px; background:var(--surface); border:0; border-radius:var(--r-md); box-shadow:inset 0 0 0 1px var(--line); padding:var(--s2) var(--s3); display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:2px; text-align:left; }
   .tile b { font-size:var(--fs-md); font-weight:800; }
-  .tile small { font-size:var(--fs-xs); color:var(--muted); font-weight:600; }
+  .tile small { max-width:100%; font-size:var(--fs-xs); color:var(--muted); font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile b { max-width:100%; overflow:hidden; text-overflow:ellipsis; }
   .setlist { display:flex; gap:var(--s2); justify-content:center; flex-wrap:wrap; }
+  .linkbtn { display:inline-flex; align-items:center; gap:6px; }
+
+  /* ---------- Einstellungen (eigene Ebene über Menü oder Pause) ---------- */
+  #settings, #dlg { z-index:12; justify-content:flex-end; }
+  #dlg { z-index:13; justify-content:center; }
+  .sect { margin-top:var(--s3); }
+  .sect > .slabel { margin-top:0; }
+  .setrow { display:flex; align-items:center; gap:var(--s3); min-height:52px; padding:6px var(--s3); border-radius:var(--r-md); background:rgba(255,255,255,.06); margin-bottom:6px; }
+  .setrow > span { flex:1; min-width:0; font-weight:800; }
+  .setrow > span small { display:block; color:var(--muted); font-size:var(--fs-xs); font-weight:600; margin-top:2px; line-height:1.35; }
+  .setrow.vol > span { flex:0 0 64px; }
+  .setrow input[type=range] { flex:1 1 auto; min-width:0; }
+  .setrow output { width:48px; white-space:nowrap; text-align:right; color:var(--muted); font-size:var(--fs-sm); font-weight:800; font-variant-numeric:tabular-nums; }
+  .setrow.off input[type=range], .setrow.off output { opacity:.4; }
+  .switch { position:relative; width:52px; height:32px; flex:none; border:0; border-radius:var(--r-pill); background:rgba(255,255,255,.18); padding:0; transition:background .15s; }
+  .switch::after { content:''; position:absolute; top:3px; left:3px; width:26px; height:26px; border-radius:50%; background:#fff; transition:transform .15s; }
+  .switch[aria-checked=true] { background:#3ee07a; }
+  .switch[aria-checked=true]::after { transform:translateX(20px); }
+  input[type=range] { -webkit-appearance:none; appearance:none; height:32px; background:transparent; margin:0; touch-action:pan-x; }
+  input[type=range]::-webkit-slider-runnable-track { height:6px; border-radius:3px; background:linear-gradient(90deg, var(--gold) var(--v,100%), rgba(255,255,255,.16) var(--v,100%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:26px; height:26px; margin-top:-10px; border-radius:50%; background:#fff; border:0; box-shadow:0 1px 3px rgba(0,0,0,.4); }
+  input[type=range]::-moz-range-track { height:6px; border-radius:3px; background:rgba(255,255,255,.16); }
+  input[type=range]::-moz-range-progress { height:6px; border-radius:3px; background:var(--gold); }
+  input[type=range]::-moz-range-thumb { width:26px; height:26px; border-radius:50%; background:#fff; border:0; }
+  .seg { display:flex; padding:3px; gap:3px; border-radius:var(--r-md); background:rgba(255,255,255,.06); }
+  .seg button { flex:1; min-width:0; min-height:44px; border:0; border-radius:var(--r-sm); background:transparent; color:var(--muted); font-size:var(--fs-sm); font-weight:800; padding:0 4px; }
+  .seg button[aria-checked=true] { background:#e9ecff; color:#141838; }
+  .sethelp { margin:6px var(--s1) 0; text-align:left; }
+  .setbtns { display:flex; gap:var(--s2); }
+  .setbtns .btn { flex:1; padding:0 var(--s2); }
+  .btn.danger { background:rgba(255,90,90,.14); color:#ff8a8a; box-shadow:inset 0 0 0 1px rgba(255,90,90,.4); }
+  .btn.danger.solid { background:#ff5a5a; color:#fff; box-shadow:inset 0 -3px 0 rgba(120,0,0,.3); }
+  .dlgbox { width:min(380px, 100%); background:#141840; border-radius:var(--r-lg); box-shadow:inset 0 0 0 1px var(--line); padding:var(--s4); display:flex; flex-direction:column; gap:var(--s3); }
+  .dlgbox h3 { margin:0; font-size:var(--fs-lg); font-weight:900; }
+  .dlgbox p { margin:0; color:var(--muted); font-size:var(--fs-sm); line-height:1.45; }
+  .dlgbox textarea { width:100%; height:96px; resize:none; border:0; border-radius:var(--r-sm); background:rgba(0,0,0,.3); box-shadow:inset 0 0 0 1px var(--line); color:var(--text); font:12px/1.4 ui-monospace, Menlo, monospace; padding:var(--s2); user-select:text; -webkit-user-select:text; touch-action:auto; word-break:break-all; }
+  .dlgbox .dlgmsg { min-height:16px; font-size:var(--fs-xs); font-weight:700; color:var(--gold); }
+  .dlgbox .dlgmsg.err { color:#ff8a8a; }
 
   /* ---------- HUD im Lauf ---------- */
   .hud { position:fixed; top:calc(var(--safe-t) + 8px); left:calc(var(--safe-l) + 12px); right:calc(var(--safe-r) + 12px); display:flex; justify-content:space-between; align-items:flex-start; pointer-events:none; z-index:5; }
@@ -92,6 +131,21 @@
   .mult { font-size:var(--fs-sm); font-weight:800; color:var(--gold); }
   .coin-line { display:flex; align-items:center; gap:6px; font-size:var(--fs-md); font-weight:800; line-height:1.2; }
   .hudbtns { display:flex; gap:var(--s2); }
+  .scorecard { transition:box-shadow .2s; }
+  .scorecard.danger { box-shadow:inset 0 0 0 2px rgba(255,90,90,.75); }
+  .held { display:flex; align-items:center; gap:3px; margin-top:5px; }
+  .held i { width:17px; height:19px; border-radius:5px; background:rgba(255,255,255,.08); color:rgba(255,255,255,.32); font-style:normal; font-size:11px; font-weight:900; display:flex; align-items:center; justify-content:center; transition:background .2s, color .2s; }
+  .held i.on { background:var(--gold); color:#2a1a00; }
+  .held em { font-style:normal; font-size:var(--fs-xs); font-weight:800; color:var(--gold); margin-left:3px; }
+  .hudchips { display:flex; gap:6px; }
+  .hudchips:not(:has(.hchip:not(.hidden))) { display:none; }
+  .hchip { position:relative; width:30px; height:30px; border-radius:50%; background:rgba(8,10,34,.66); color:var(--c); display:flex; align-items:center; justify-content:center; transition:opacity .2s; }
+  .hchip .ic { width:16px; height:16px; }
+  .hchip.dim { opacity:.4; }
+  .hchip.warn { --c:#ff6b6b; }
+  .hchip .ring { position:absolute; inset:0; width:100%; height:100%; transform:rotate(-90deg); }
+  .hchip .ring circle { fill:none; stroke-width:2.5; stroke:rgba(255,255,255,.14); }
+  .hchip .ring circle + circle { stroke:var(--c); stroke-dasharray:100; stroke-linecap:round; }
   #muteBtn .off, #muteBtn.muted .on { display:none; }
   #muteBtn.muted .off { display:block; }
   #muteBtn.muted { color:var(--muted); }
@@ -113,7 +167,10 @@
   #powerBtn.ready { color:#0d1030; box-shadow:0 0 0 3px #fff; animation:ready .45s ease-out 1; }
   #powerBtn.ready span { background:var(--hc,#19d3c5); }
   @keyframes ready { 40% { transform:scale(1.12); } }
-  #toast { position:fixed; top:calc(var(--safe-t) + 168px); left:50%; transform:translateX(-50%); max-width:calc(100% - 32px); padding:7px var(--s4); border-radius:var(--r-pill); background:rgba(8,10,34,.78); font-size:var(--fs-lg); font-weight:800; z-index:6; pointer-events:none; opacity:0; transition:opacity .18s; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* Meldungen: kleine Warteschlange, höchstens zwei sichtbar, ruhiges Ein- und Ausblenden */
+  #toast { position:fixed; top:calc(var(--safe-t) + 196px); left:16px; right:16px; display:flex; flex-direction:column; align-items:center; gap:6px; z-index:6; pointer-events:none; }
+  .tmsg { max-width:100%; padding:7px var(--s4); border-radius:var(--r-pill); background:rgba(8,10,34,.78); font-size:var(--fs-lg); font-weight:800; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:0; transform:translateY(-4px); transition:opacity .18s, transform .18s; }
+  .tmsg.on { opacity:1; transform:none; }
 
   #tut { position:fixed; left:50%; bottom:calc(var(--safe-b) + 118px); transform:translateX(-50%); width:max-content; max-width:calc(100% - 32px); min-height:44px; padding:var(--s2) var(--s4); border-radius:var(--r-pill); background:rgba(8,10,34,.78); display:flex; align-items:center; gap:var(--s2); font-size:var(--fs-md); font-weight:700; z-index:6; pointer-events:none; animation:screenIn .18s ease-out; }
   #tut .ic { color:var(--gold); }
@@ -133,9 +190,23 @@
   .stat small { color:var(--muted); font-size:var(--fs-xs); font-weight:700; }
   .mdone { width:100%; display:flex; align-items:center; gap:var(--s2); padding:var(--s2) var(--s3); border-radius:var(--r-sm); background:rgba(255,200,61,.14); color:var(--gold); font-size:var(--fs-sm); font-weight:700; }
   .mdone span { flex:1; min-width:0; color:var(--text); }
+  .mdone .abadge { width:18px; height:18px; }
   .mdone b { display:flex; align-items:center; gap:4px; white-space:nowrap; }
   .over-missions { width:100%; display:flex; flex-direction:column; gap:6px; }
   .over-missions:empty { display:none; }
+  .goal { width:100%; padding:10px var(--s3); border-radius:var(--r-md); background:var(--surface); box-shadow:inset 0 0 0 1px var(--line); text-align:left; }
+  .goal > small { display:block; color:var(--muted); font-size:var(--fs-xs); font-weight:700; }
+  .goal .goal-line { display:flex; align-items:baseline; gap:var(--s2); margin-top:2px; }
+  .goal b { flex:1; min-width:0; font-size:var(--fs-md); font-weight:800; line-height:1.3; }
+  .goal .goal-line span { display:flex; align-items:center; gap:4px; color:var(--gold); font-weight:800; font-size:var(--fs-sm); white-space:nowrap; }
+  .goal .bar { margin-top:6px; }
+  .goal .bar i { transition:width .5s ease-out; }
+  .goal #goalSub { margin-top:4px; font-variant-numeric:tabular-nums; }
+  .mopen { width:100%; display:flex; align-items:center; gap:var(--s2); padding:6px var(--s3); border-radius:var(--r-sm); background:rgba(255,255,255,.06); font-size:var(--fs-xs); font-weight:700; }
+  .mopen span { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mopen .bar { width:56px; flex:none; margin:0; height:5px; }
+  .mopen em { font-style:normal; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  @media (max-height:600px) { #over .col { gap:var(--s2); } .over-score { font-size:48px; } .stat { padding:6px 4px; } }
 
   /* ---------- Panel (Missionen / Upgrades) ---------- */
   #panel { justify-content:flex-end; }
@@ -157,6 +228,43 @@
   .pips { display:flex; gap:4px; margin-top:var(--s2); }
   .pips i { width:22px; height:6px; border-radius:3px; background:rgba(255,255,255,.14); }
   .pips i.on { background:var(--gold); }
+  .pips i.next { background:rgba(255,200,61,.4); }
+  .dcard { margin-bottom:var(--s2); }
+  .dhead { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+  .dhead small { color:var(--muted); font-size:var(--fs-xs); font-weight:800; letter-spacing:.06em; text-transform:uppercase; }
+  .dstreak { min-height:26px; font-size:var(--fs-xs); color:var(--gold); }
+  .dcard .mrow { box-shadow:inset 0 0 0 1px rgba(255,200,61,.35); background:rgba(255,200,61,.08); }
+  .dcard.done .mrow small:last-of-type { color:var(--gold); }
+  .tile { position:relative; }
+  .tile.dot::after { content:''; position:absolute; top:8px; right:8px; width:8px; height:8px; border-radius:50%; background:var(--gold); }
+  /* Statistik: Kennzahlen-Raster und Balkenlisten im Stil der Missionen */
+  .sgrid { display:grid; grid-template-columns:1fr 1fr; gap:var(--s2); margin-bottom:var(--s3); }
+  .scell { padding:10px var(--s3); border-radius:var(--r-md); background:rgba(255,255,255,.06); min-width:0; }
+  .scell b { display:block; font-size:var(--fs-lg); font-weight:900; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .scell small { display:block; color:var(--muted); font-size:var(--fs-xs); font-weight:700; margin-top:2px; }
+  .slabel { margin:var(--s3) 0 var(--s2); color:var(--muted); font-size:var(--fs-xs); font-weight:800; letter-spacing:.06em; text-transform:uppercase; }
+  .srow { display:flex; align-items:center; gap:var(--s3); padding:var(--s2) var(--s3); border-radius:var(--r-sm); background:rgba(255,255,255,.06); margin-bottom:6px; font-size:var(--fs-sm); font-weight:700; }
+  .srow > span { width:92px; flex:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .srow .bar { flex:1; margin:0; }
+  .srow .bar i { background:var(--c, var(--gold)); }
+  .srow em { font-style:normal; width:30px; text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .sfav { display:flex; align-items:center; gap:var(--s3); padding:var(--s2) var(--s3); border-radius:var(--r-md); background:rgba(255,255,255,.06); box-shadow:inset 4px 0 0 var(--c); margin-bottom:var(--s2); }
+  .sfav img { width:52px; height:44px; object-fit:contain; flex:none; }
+  .sfav div { flex:1; min-width:0; }
+  .sfav b { display:block; font-size:var(--fs-lg); font-weight:900; color:var(--c); }
+  .sfav small { color:var(--muted); font-size:var(--fs-xs); font-weight:700; }
+  .ptabs { margin-bottom:var(--s3); }
+  .ptabs button[aria-selected=true] { background:#e9ecff; color:#141838; }
+  .abadge { width:34px; height:34px; flex:none; border-radius:50%; background:rgba(255,255,255,.1); box-shadow:inset 0 0 0 2px rgba(255,255,255,.14); display:flex; align-items:center; justify-content:center; gap:3px; }
+  .abadge.t1, .abadge.t2, .abadge.t3 { position:relative; }
+  .abadge.t1::after, .abadge.t2::after, .abadge.t3::after { content:''; position:absolute; inset:7px; border-radius:50%; box-shadow:inset 0 0 0 2px rgba(13,16,48,.28); }
+  .mrow.ach .rw { min-width:80px; justify-content:flex-end; }
+  .abadge.t1 { background:radial-gradient(circle at 35% 30%, #f0c08f, #c98a4a 60%, #8d5a2b); box-shadow:none; }
+  .abadge.t2 { background:radial-gradient(circle at 35% 30%, #fff, #c9d3e0 60%, #8e9bb0); box-shadow:none; }
+  .abadge.t3 { background:radial-gradient(circle at 35% 30%, #fff3b0, #ffd84a 60%, #c99a0b); box-shadow:none; }
+  .rank { align-self:flex-start; margin:var(--s3) 0 0 .2em; min-height:32px; padding:0 var(--s3) 0 6px; border:0; border-radius:var(--r-pill); background:rgba(8,10,34,.55); color:var(--text); font-size:var(--fs-sm); font-weight:800; display:inline-flex; align-items:center; gap:6px; }
+  .rank .rbadge { width:11px; height:11px; margin:0 4px 0 6px; border-radius:3px; transform:rotate(45deg); background:linear-gradient(135deg, #ffe58a, #ff8a1f); }
+  .sempty { padding:var(--s5) var(--s3); text-align:center; color:var(--muted); font-size:var(--fs-md); font-weight:700; }
 
   /* ---------- Showroom-Overlay ---------- */
   #show { background:linear-gradient(180deg, rgba(9,11,36,.4) 0%, rgba(9,11,36,0) 18%, rgba(9,11,36,0) 52%, rgba(9,11,36,.94) 76%); justify-content:space-between; align-items:stretch; }
@@ -172,7 +280,7 @@
   #showAct { min-width:min(260px, 100%); }
   #showHint { min-height:18px; }
 
-  @media (max-width:350px) { .sheet { padding:var(--s3); } .sheethead h3 { font-size:20px; } .sheethead .pill { padding:0 var(--s2); } }
+  @media (max-width:350px) { .mrow.ach .rw { min-width:0; } .mrow.ach { gap:var(--s2); } .menurow { gap:var(--s2); } .tile { padding:var(--s2); } .tile b { font-size:var(--fs-sm); } .sheet { padding:var(--s3); } .sheethead h3 { font-size:20px; } .sheethead .pill { padding:0 var(--s2); } }
   @media (orientation:landscape) and (max-height:500px) {
     .screen { justify-content:flex-start; gap:var(--s2); }
     .logo { flex-direction:row; font-size:34px; margin-top:0; }
@@ -199,6 +307,10 @@
   <symbol id="i-swipe-up" viewBox="0 0 24 24"><path d="M12 20V4M7 9l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-swipe-down" viewBox="0 0 24 24"><path d="M12 4v16M7 15l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-jet" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="6" height="11" rx="2.2" fill="currentColor"/><rect x="13.5" y="3.5" width="6" height="11" rx="2.2" fill="currentColor"/><path d="M5.5 16h4l-2 5.5zM14.5 16h4l-2 5.5z" fill="#ffe14d"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 6v8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="12" cy="18.5" r="1.8" fill="currentColor"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 19.5 6v5.5c0 4.6-3.1 8-7.5 9.5-4.4-1.5-7.5-4.9-7.5-9.5V6z" fill="currentColor"/><path d="M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="#0d1030" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-dj" viewBox="0 0 24 24"><path d="M6.5 12.5 12 7l5.5 5.5M6.5 18.5 12 13l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 2.5v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M10.3 3h3.4l.5 2.4 1.7 1 2.3-.8 1.7 2.9-1.8 1.6v2l1.8 1.6-1.7 2.9-2.3-.8-1.7 1-.5 2.4h-3.4l-.5-2.4-1.7-1-2.3.8-1.7-2.9 1.8-1.6v-2L3.8 8.5l1.7-2.9 2.3.8 1.7-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
 </svg>
 <canvas id="gl"></canvas>
 <canvas id="game"></canvas>
@@ -209,6 +321,12 @@
     <div class="scorecard">
       <div class="score-line"><span id="score">0</span><span class="mult" id="mult"></span></div>
       <div class="coin-line"><span class="coin"></span><span id="coins">0</span></div>
+      <div class="held" id="held" aria-label="Buchstaben H-E-L-D"><i>H</i><i>E</i><i>L</i><i>D</i><em id="heldN"></em></div>
+    </div>
+    <div class="hudchips">
+      <div class="hchip warn hidden" id="chipStumble" title="Gestolpert – noch ein Rempler und Dr. Krake hat dich"><svg class="ring" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13"/><circle id="stumbleRing" cx="15" cy="15" r="13" pathLength="100"/></svg><svg class="ic"><use href="#i-warn"/></svg></div>
+      <div class="hchip hidden" id="chipArmor" style="--c:#3ee07a" title="Panzerung: der nächste Rempler zählt nicht"><svg class="ic"><use href="#i-shield"/></svg></div>
+      <div class="hchip hidden" id="chipDj" style="--c:#ff7a1a" title="Fadensprung bereit"><svg class="ic"><use href="#i-dj"/></svg></div>
     </div>
     <div class="pubar" id="pubar"></div>
   </div>
@@ -229,16 +347,18 @@
     <div class="pill"><small>Rekord</small><span id="bestScore">0</span></div>
   </div>
   <div class="logo" role="img" aria-label="Hero Rush"><span>HERO</span><span>RUSH</span><i></i></div>
+  <button class="rank" id="rankLine"></button>
   <div class="menu-space"></div>
   <div class="col menu-stack">
     <button class="herochip" id="heroChip"><img id="chipImg" alt=""><span class="hc-txt"><small>Dein Held</small><b id="chipName"></b></span><em>Wechseln<svg class="ic sm"><use href="#i-next"/></svg></em></button>
     <div class="menurow">
       <button class="tile" id="missionsBtn"><b>Missionen</b><small id="missionsInfo"></small></button>
       <button class="tile" id="upgradesBtn"><b>Upgrades</b><small id="upgradesInfo"></small></button>
+      <button class="tile" id="statsBtn"><b>Erfolge</b><small id="statsInfo"></small></button>
     </div>
     <button class="btn big wide" id="playBtn">Los geht's</button>
     <div class="help">Wischen: Spur wechseln, springen, rollen. Doppeltipp: Superkraft.</div>
-    <div class="setlist"><button class="linkbtn muteRow"></button><button class="linkbtn gfxBtn"></button></div>
+    <div class="setlist"><button class="linkbtn" id="menuSetBtn"><svg class="ic sm"><use href="#i-gear"/></svg>Einstellungen</button></div>
   </div>
 </div>
 
@@ -263,13 +383,49 @@
   </div>
 </div>
 
+<!-- Einstellungen -->
+<div class="screen hidden" id="settings" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <div class="sheet">
+    <div class="sheethead"><h3 id="setTitle">Einstellungen</h3><button class="iconbtn" id="setClose" aria-label="Schließen"><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <div class="sect">
+      <div class="slabel">Ton</div>
+      <div class="setrow"><span>Ton</span><button class="switch" id="setSound" role="switch" aria-label="Ton"></button></div>
+      <div class="setrow vol"><span>Musik</span><input type="range" id="setMusic" min="0" max="100" step="5" aria-label="Musik-Lautstärke"><output id="setMusicV"></output></div>
+      <div class="setrow vol"><span>Effekte</span><input type="range" id="setFx" min="0" max="100" step="5" aria-label="Effekt-Lautstärke"><output id="setFxV"></output></div>
+    </div>
+    <div class="sect">
+      <div class="slabel">Grafik</div>
+      <div class="seg" id="setGfx" role="radiogroup" aria-label="Grafik-Qualität"><button data-g="auto" role="radio">Auto</button><button data-g="2" role="radio">Hoch</button><button data-g="1" role="radio">Mittel</button><button data-g="0" role="radio">Niedrig</button></div>
+      <div class="help sethelp" id="setGfxHelp"></div>
+    </div>
+    <div class="sect">
+      <div class="slabel">Ruhe</div>
+      <div class="setrow"><span>Bewegung reduzieren<small>Kein Wackeln und Zoomen, keine pulsierenden Effekte, sanftere Blitze.</small></span><button class="switch" id="setCalm" role="switch" aria-label="Bewegung reduzieren"></button></div>
+    </div>
+    <div class="sect">
+      <div class="slabel">Hilfe</div>
+      <button class="btn ghost small wide" id="setTut">Tutorial erneut zeigen</button>
+    </div>
+    <div class="sect" id="setSave">
+      <div class="slabel">Spielstand</div>
+      <div class="setbtns"><button class="btn ghost small" id="setExport">Sichern</button><button class="btn ghost small" id="setImport">Wiederherstellen</button></div>
+      <div class="help sethelp">Sichern erzeugt einen Text, den du z. B. in Notizen aufheben kannst.</div>
+      <button class="btn danger small wide" id="setReset" style="margin-top:var(--s3)">Spielstand zurücksetzen</button>
+    </div>
+  </div>
+</div>
+<div class="screen hidden" id="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlgTitle">
+  <div class="dlgbox"><h3 id="dlgTitle"></h3><p id="dlgText"></p><textarea id="dlgArea" class="hidden" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea><div class="dlgmsg" id="dlgMsg"></div>
+    <div class="setbtns"><button class="btn ghost small" id="dlgNo">Abbrechen</button><button class="btn small" id="dlgYes"></button></div></div>
+</div>
+
 <!-- Pause -->
 <div class="screen hidden" id="pause">
   <div class="col">
     <h2 class="title">Pause</h2>
     <button class="btn big wide" id="resumeBtn">Weiter</button>
+    <button class="btn ghost wide" id="pauseSetBtn"><svg class="ic"><use href="#i-gear"/></svg>Einstellungen</button>
     <button class="btn ghost wide" id="quitBtn">Menü</button>
-    <div class="setlist"><button class="linkbtn muteRow"></button><button class="linkbtn gfxBtn"></button></div>
   </div>
 </div>
 
@@ -278,13 +434,14 @@
   <div class="col">
     <div class="over-msg" id="overMsg">Dr. Krake hat dich erwischt!</div>
     <div class="over-score" id="overScore">0</div>
-    <div class="over-sub">Punkte</div>
+    <div class="over-sub">Punkte · Rekord <span id="overBest">0</span></div>
     <div id="newBest" class="badge hidden">Neuer Rekord</div>
     <div class="stats">
       <div class="stat"><b><span class="coin"></span><span id="overCoins">0</span></b><small>Münzen</small></div>
       <div class="stat"><b id="overDist">0 m</b><small>Strecke</small></div>
-      <div class="stat"><b id="overBest">0</b><small>Rekord</small></div>
+      <div class="stat"><b id="overNear">0</b><small>Haarscharf</small></div>
     </div>
+    <div class="goal hidden" id="overGoal"><small>Nächstes Ziel</small><div class="goal-line"><b id="goalText"></b><span id="goalRw"></span></div><div class="bar"><i id="goalBar"></i></div><small id="goalSub"></small></div>
     <div class="over-missions" id="overMissions"></div>
     <button class="btn alt wide hidden" id="reviveBtn"></button>
     <button class="btn big wide" id="againBtn">Nochmal</button>
@@ -480,6 +637,38 @@ function bookStats(g) {
   if (g.dead) stats.causes[g.cause || 'other'] = (stats.causes[g.cause || 'other'] || 0) + 1;
   store.set('stats', stats);
 }
+// ---------- Erfolge und Heldenrang ----------
+// Werte kommen nur aus vorhandenen Daten (Statistik, Helden, Missionen); Stufe 0–3 in herorush_ach ist der Merker gegen Doppelgutschrift
+const ACHIEVEMENTS = [
+  { id: 'dist', name: 'Langstrecke', val: () => stats.totalDist, t: [5000, 25000, 100000], unit: ' m' },
+  { id: 'far', name: 'Weit gekommen', val: () => stats.bestDist, t: [1000, 2500, 5000], unit: ' m' },
+  { id: 'runs', name: 'Dauerläufer', val: () => stats.runs, t: [10, 50, 200], unit: ' Läufe' },
+  { id: 'combo', name: 'Kombo-Profi', val: () => stats.bestCombo, t: [30, 60, 100], unit: 'er Kombo' },
+  { id: 'clean', name: 'Saubere Sache', val: () => stats.bestClean, t: [1000, 2000, 4000], unit: ' m ohne Stolpern' },
+  { id: 'coins', name: 'Schatzsucher', val: () => stats.coinsTotal, t: [1000, 5000, 20000], unit: ' Münzen' },
+  { id: 'near', name: 'Haarscharf', val: () => stats.near, t: [25, 100, 300], unit: '-mal haarscharf' },
+  { id: 'team', name: 'Heldenteam', val: () => owned.length, t: [2, 3, 4], unit: ' Helden' },
+  { id: 'allround', name: 'Allrounder', val: () => Math.min(...HEROES.map(h => stats.byHero[h.id] || 0)), t: [1, 5, 20], unit: ' Läufe mit jedem Helden' },
+  { id: 'missions', name: 'Auftragsheld', val: () => mdone, t: [10, 25, 50], unit: ' Missionen' },
+  { id: 'dares', name: 'Mutig', val: () => stats.dares, t: [1, 5, 20], unit: ' Mutproben', opt: true },
+  { id: 'krake', name: 'Krakenschreck', val: () => stats.krake, t: [1, 3, 10], unit: '-mal vertrieben', opt: true },
+].filter(a => !a.opt || STAT_NUM.includes(a.id)); // Zusatz-Erfolge nur, wenn der Zähler existiert
+const ACH_COIN = [50, 150, 400], ACH_PTS = [1, 2, 3], ACH_TIER = ['Bronze', 'Silber', 'Gold'];
+const RANKS = [[0, 'Neuling'], [6, 'Streckenläufer'], [16, 'Stadtheld'], [30, 'Meisterheld'], [45, 'Legende']];
+let ach = store.get('ach', {});
+{ const o = ach && typeof ach === 'object' && !Array.isArray(ach) ? ach : {}; ach = {};
+  for (const a of ACHIEVEMENTS) { const v = Number(o[a.id]); ach[a.id] = Number.isInteger(v) && v >= 0 && v <= 3 ? v : 0; } }
+const achLevel = a => { const v = Number(a.val()) || 0; let l = 0; while (l < 3 && v >= a.t[l]) l++; return l; };
+const rankPts = () => ACHIEVEMENTS.reduce((s, a) => s + ACH_PTS.slice(0, ach[a.id]).reduce((x, y) => x + y, 0), 0);
+const rankName = pts => RANKS.reduce((r, x) => pts >= x[0] ? x[1] : r, RANKS[0][1]);
+const achCount = () => ACHIEVEMENTS.reduce((s, a) => s + ach[a.id], 0);
+function checkAch() { // neu erreichte Stufen sofort gutschreiben; liefert die neuen Stufen [{ a, tier }]
+  const got = [];
+  for (const a of ACHIEVEMENTS) { const l = achLevel(a); while (ach[a.id] < l) { bank += ACH_COIN[ach[a.id]]; got.push({ a, tier: ach[a.id] }); ach[a.id]++; } }
+  if (got.length) { store.set('ach', ach); store.set('bank', bank); }
+  return got;
+}
+let achRun = []; // im laufenden Durchgang (inkl. Weiterlaufen) erreichte Stufen, für Game Over
 
 const UPGRADES = [
   { id: 'power', name: 'Kraft-Dauer', desc: 'Deine Superkraft hält länger', step: 0.12 },
@@ -498,6 +687,8 @@ let gfxMode = String(store.get('gfx', 'auto')); if (!Object.prototype.hasOwnProp
 let gfxAuto = store.get('gfxAuto', 2); if (![0, 1, 2].includes(gfxAuto)) gfxAuto = 2;
 if (gfxAuto < 2) { gfxAuto++; store.set('gfxAuto', gfxAuto); } // beim Start eine Stufe höher erneut probieren
 const gfxLevel = () => gfxMode === 'auto' ? gfxAuto : Number(gfxMode);
+// Bewegung reduzieren (Einstellungen): kein Kamerawackeln, kein Sichtfeld-Zoom, keine pulsierenden Effekte, gedämpfte Blitze
+let calm = store.get('calm', false) === true;
 
 // ---------- Sound (synthetisch erzeugt, keine Dateien nötig) ----------
 const sfx = (() => {
@@ -1342,7 +1533,7 @@ function bankRun() { // Münzen und Rekord genau einmal gutschreiben
   const score = currentScore();
   bank += g.coins - (g.bankedCoins || 0); g.bankedCoins = g.coins; store.set('bank', bank);
   store.set('missions', missions); store.set('daily', daily);
-  bookStats(g);
+  bookStats(g); achRun.push(...checkAch());
   const isBest = score > best; if (isBest) { best = score; store.set('best', best); }
   return isBest;
 }
@@ -1356,19 +1547,28 @@ function die(msg, cause) {
   sfx.crash(); sfx.stopMusic(); sfx.over();
   burst(g.p.x, 1, 0.5, g.hero.color, 24);
   const score = currentScore();
+  const prevBestDist = stats.bestDist; // vor dem Verbuchen merken: für "Nächstes Ziel"
   const isBest = bankRun();
   setTimeout(() => {
     state = 'over';
     $('overMsg').textContent = msg;
-    $('overScore').textContent = score.toLocaleString('de-DE');
+    countUp($('overScore'), score);
+    $('overNear').textContent = g.near;
     $('overCoins').textContent = g.coins;
-    $('overDist').textContent = Math.floor(g.dist) + ' m';
+    $('overDist').textContent = fmtNum(g.dist) + ' m';
     $('overBest').textContent = best.toLocaleString('de-DE');
     $('newBest').classList.toggle('hidden', !isBest);
     const cost = reviveCost();
     $('reviveBtn').classList.toggle('hidden', bank < cost);
     $('reviveBtn').innerHTML = `Weiterlaufen ${coinHtml} ${cost}`;
-    $('overMissions').innerHTML = missions.filter(m => m.done && !runDoneBefore.includes(m)).map(m => `<div class="mdone"><svg class="ic sm"><use href="#i-check"/></svg><span>${missionText(m)}</span><b>${coinHtml}+${m.reward}</b></div>`).join('');
+    const goalM = overGoal(g, prevBestDist);
+    // Zusatzzeilen ruhig halten: geschaffte Missionen, höchstens 2 Erfolgszeilen, dann offene Missionen bis insgesamt 3 Zeilen
+    const rows = missions.filter(m => m.done && !runDoneBefore.includes(m)).map(m => `<div class="mdone"><svg class="ic sm"><use href="#i-check"/></svg><span>${missionText(m)}</span><b>${coinHtml}+${m.reward}</b></div>`);
+    const achRows = achRun.map(x => `<div class="mdone ach"><i class="abadge t${x.tier + 1}"></i><span>Erfolg: ${x.a.name} ${ACH_TIER[x.tier]}</span><b>${coinHtml}+${ACH_COIN[x.tier]}</b></div>`);
+    if (achRows.length > 2) achRows.splice(1, achRows.length, `<div class="mdone ach"><i class="abadge t${achRun[1].tier + 1}"></i><span>+ ${achRun.length - 1} weitere Erfolge</span><b>${coinHtml}+${achRun.slice(1).reduce((s, x) => s + ACH_COIN[x.tier], 0)}</b></div>`);
+    rows.push(...achRows);
+    for (const m of missions) if (rows.length < 3 && !m.done && m !== goalM) rows.push(`<div class="mopen"><span>${missionText(m)}</span><div class="bar"><i style="width:${Math.round(100 * m.progress / m.target)}%"></i></div><em>${fmtNum(m.progress)}/${fmtNum(m.target)}</em></div>`);
+    $('overMissions').innerHTML = rows.join('');
     showScreen('over');
   }, 1100);
 }
@@ -1416,7 +1616,7 @@ function drawVillain() {
   const k = g.dead ? 0 : g.villain; // 0 = ganz nah
   if (k > 0.97) return;
   const size = Math.min(W, H) * 0.55;
-  const cx = W / 2 + Math.sin(g.t * 2) * 20;
+  const cx = W / 2 + Math.sin(g.t * 2) * (calm ? 0 : 20);
   const top = H - size * 0.55 * (1 - k) - 10;
   // Tentakel
   ctx.strokeStyle = '#3d1f55'; ctx.lineCap = 'round';
@@ -2527,7 +2727,7 @@ function applyGfx() {
   gantries.forEach(g => { g.visible = q >= 1; });
   farBeams.forEach(b => { b.visible = q >= 2; });
   resize3d();
-  document.querySelectorAll('.gfxBtn').forEach(b => { b.textContent = 'Grafik: ' + GFX_LABEL[gfxMode] + (gfxMode === 'auto' ? ` (${GFX_LABEL[gfxAuto]})` : ''); });
+  syncSettings();
 }
 function resize3d() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, [1, 1.35, 1.75][gfxLevel()]));
@@ -2597,9 +2797,9 @@ function render(dt) {
 
   // Effekte am Helden
   shieldMesh.visible = !!(game && game.shield > 0 && !game.dead);
-  if (shieldMesh.visible) { shieldMesh.position.set(p.x, p.y + 1.05, 0); shieldMesh.rotation.y = t; shieldMesh.material.opacity = 0.13 + Math.sin(t * 8) * 0.05; }
+  if (shieldMesh.visible) { shieldMesh.position.set(p.x, p.y + 1.05, 0); shieldMesh.rotation.y = t; shieldMesh.material.opacity = 0.13 + Math.sin(t * 8) * (calm ? 0 : 0.05); }
   magnetRing.visible = !!(game && game.pu.magnet > 0 && !game.dead);
-  if (magnetRing.visible) { magnetRing.position.set(p.x, p.y + 0.15 + Math.sin(t * 6) * 0.08, 0); const s = 1 + Math.sin(t * 10) * 0.06; magnetRing.scale.set(s, 1, s); }
+  if (magnetRing.visible) { magnetRing.position.set(p.x, p.y + 0.15 + Math.sin(t * 6) * (calm ? 0 : 0.08), 0); const s = 1 + Math.sin(t * 10) * (calm ? 0 : 0.06); magnetRing.scale.set(s, 1, s); }
   const boots = !!(game && game.pu.boots > 0 && !game.dead);
   bootGlow.forEach((b, i) => { b.visible = boots; b.position.set(p.x + (i ? 0.15 : -0.15), p.y + 0.1, 0.1); });
   trail.visible = !!(game && !game.dead);
@@ -2611,7 +2811,7 @@ function render(dt) {
   const jetOn = !!(game && game.pu.jet > 0 && !game.dead);
   jetGlow.forEach((j, i) => { j.visible = jetOn; j.position.set(p.x + (i ? 0.2 : -0.2), p.y + 0.75 + Math.random() * 0.1, 0.35); });
   dashGlow.visible = !!(game && game.power > 0 && game.hero.power === 'dash' && !game.dead);
-  if (dashGlow.visible) { dashGlow.position.set(p.x, p.y + 1.1, 0.8); dashGlow.scale.setScalar(4 + Math.sin(t * 20) * 0.6); }
+  if (dashGlow.visible) { dashGlow.position.set(p.x, p.y + 1.1, 0.8); dashGlow.scale.setScalar(4 + Math.sin(t * 20) * (calm ? 0 : 0.6)); }
   threads.forEach((l, i) => {
     l.visible = !!swinging;
     if (!swinging) return;
@@ -2642,9 +2842,9 @@ function render(dt) {
   if (game && state !== 'pause') { game.shake = Math.max(0, (game.shake || 0) - dt); }
   const sh = game ? game.shake || 0 : 0;
   const dashing = game && game.power > 0 && game.hero.power === 'dash';
-  const fovTarget = camera.userData.baseFov + (dashing ? 5 : 0);
+  const fovTarget = camera.userData.baseFov + (dashing && !calm ? 5 : 0);
   if (Math.abs(camera.fov - fovTarget) > 0.05) { camera.fov += (fovTarget - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
-  const wob = sh * 0.35 * Math.sin(t * 45);
+  const wob = calm ? 0 : sh * 0.35 * Math.sin(t * 45);
   camera.position.set(cam.x + wob, cam.y + 0.9 + wob * 0.5, 8.6);
   camera.lookAt(cam.x * 0.9, cam.y - 2.6, -12);
   keyLight.position.set(p.x - 7, 16, 12);
@@ -2662,7 +2862,7 @@ function render(dt) {
   }
   // Tempo-Linien
   const fast = dashing;
-  if (fast && !g.dead) {
+  if (fast && !g.dead && !calm) {
     ctx.strokeStyle = dashing ? 'rgba(160,255,245,.55)' : 'rgba(255,255,255,.22)'; ctx.lineWidth = 2;
     const cnt = 10;
     for (let i = 0; i < cnt; i++) {
@@ -2672,7 +2872,7 @@ function render(dt) {
     }
   }
   drawVillain();
-  if (g.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${Math.min(1, g.flash * 1.5)})`; ctx.fillRect(0, 0, W, H); }
+  if (g.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${Math.min(calm ? 0.3 : 1, g.flash * 1.5)})`; ctx.fillRect(0, 0, W, H); }
   if (dashing) {
     const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(25,211,197,.3)');
@@ -2779,10 +2979,35 @@ function makePortraits() {
 
 // ---------- UI ----------
 const $ = id => document.getElementById(id);
-let toastTimer;
+// Meldungen: Warteschlange mit höchstens zwei sichtbaren Zeilen; dieselbe Meldung wird nicht doppelt gezeigt,
+// sondern nur verlängert. Ältere wartende Meldungen fallen weg, wenn zu viele auflaufen.
+const TOAST_MS = 900, toastLive = [], toastWait = [];
 function toast(txt, col) {
-  const el = $('toast'); el.textContent = txt; el.style.color = col || '#fff'; el.style.opacity = 1;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.style.opacity = 0, 700);
+  const live = toastLive.find(t => t.txt === txt);
+  if (live) { clearTimeout(live.timer); live.timer = setTimeout(() => toastHide(live), TOAST_MS); return; }
+  if (toastWait.some(t => t.txt === txt)) return;
+  toastWait.push({ txt, col: col || '#fff', el: null, timer: 0 });
+  if (toastWait.length > 2) toastWait.shift();
+  toastPump();
+}
+function toastPump() {
+  while (toastLive.length < 2 && toastWait.length) {
+    const t = toastWait.shift(), el = document.createElement('div');
+    el.className = 'tmsg'; el.textContent = t.txt; el.style.color = t.col; t.el = el;
+    $('toast').appendChild(el); toastLive.push(t);
+    void el.offsetWidth; el.classList.add('on'); // Einblenden über die CSS-Transition
+    t.timer = setTimeout(() => toastHide(t), TOAST_MS);
+  }
+}
+function toastHide(t) {
+  const i = toastLive.indexOf(t);
+  if (i < 0) return;
+  toastLive.splice(i, 1); t.el.classList.remove('on');
+  setTimeout(() => { t.el.remove(); toastPump(); }, 180);
+}
+function toastClear() { // beim Wechsel ins Menü oder in einen neuen Lauf keine alten Meldungen nachziehen
+  toastWait.length = 0;
+  for (const t of toastLive.splice(0)) { clearTimeout(t.timer); t.el.remove(); }
 }
 // Ersttutorial: vier Hinweise nacheinander; jeder verschwindet, sobald die Geste einmal ausgeführt wurde
 const TUT = [
@@ -2825,6 +3050,23 @@ function updateHUD() {
   if (ready !== u.rdy) { u.rdy = ready; pb.classList.toggle('ready', ready); }
   if (tutStep < TUT.length) tutShow();
   if (act !== u.act) { u.act = act; pb.classList.toggle('active', act); }
+  // Stolper-Gefahr (4 s nach einem Rempler): roter Rand am Punkte-Feld und ein ablaufender Ring
+  const st = g.stumble > 0 && !g.dead ? Math.ceil(g.stumble * 10) : 0;
+  if (st !== u.st) {
+    if (!st !== !u.st) { $('chipStumble').classList.toggle('hidden', !st); document.querySelector('.scorecard').classList.toggle('danger', !!st); }
+    u.st = st; $('stumbleRing').style.strokeDashoffset = 100 - Math.min(100, st * 2.5);
+  }
+  const ar = g.armor > 0;
+  if (ar !== u.ar) { u.ar = ar; $('chipArmor').classList.toggle('hidden', !ar); }
+  const dj = g.hero.id === 'weaver' ? (g.p.dj ? 1 : 2) : 0; // 2 = Fadensprung bereit, 1 = verbraucht
+  if (dj !== u.dj) { u.dj = dj; $('chipDj').classList.toggle('hidden', !dj); $('chipDj').classList.toggle('dim', dj === 1); }
+  // H-E-L-D: gesammelte Buchstaben dieses Durchgangs, daneben die geschafften Heldenläufe
+  const hl = (g.letters || 0) + 10 * (g.helds || 0);
+  if (hl !== u.hl) {
+    u.hl = hl; const ls = $('held').children;
+    for (let i = 0; i < 4; i++) ls[i].classList.toggle('on', i < (g.letters || 0));
+    $('heldN').textContent = g.helds ? '×' + g.helds : '';
+  }
   const mt = g.mult > 1 ? '×' + g.mult : '';
   if (mt !== u.mt) { u.mt = mt; $('mult').textContent = mt; }
   mEvent('dist', g.dist); mEvent('clean', g.dist - g.cleanFrom); mEvent('score', sc);
@@ -2848,18 +3090,109 @@ function buildCards() {
   $('chipImg').src = portraits[h.id] || '';
   $('chipName').textContent = h.name;
   refreshMissions();
-  $('missionsInfo').textContent = `Punkte ×${scoreMult()}`;
-  $('upgradesInfo').textContent = `Stufe ${UPGRADES.reduce((a, u) => a + upgLvl(u.id), 0)} / ${UPGRADES.length * 5}`;
+  dailyRoll();
+  $('missionsInfo').textContent = `×${scoreMult()} · Serie ${daily.streak}`;
+  $('missionsBtn').classList.toggle('dot', !!daily.type && !daily.done);
+  $('upgradesInfo').textContent = `Stufe ${UPGRADES.reduce((a, u) => a + upgLvl(u.id), 0)}/${UPGRADES.length * 5}`;
+  $('statsInfo').textContent = `${achCount()} / ${ACHIEVEMENTS.length * 3}`;
+  const pts = rankPts();
+  $('rankLine').innerHTML = `<i class="rbadge"></i>${rankName(pts)} · ${pts} ${pts === 1 ? 'Punkt' : 'Punkte'}`;
+}
+// Lesbare Namen der Crash-Ursachen (Schlüssel wie in die(…, cause))
+const CAUSE_NAME = { bus: 'Bus', barrier: 'Barriere', bar: 'Balken', ramp: 'Rampe', stumble: 'Gestolpert', other: 'Sonstiges' };
+const fmtNum = n => Math.floor(n).toLocaleString('de-DE');
+const fmtDist = m => m >= 10000 ? (m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' km' : fmtNum(m) + ' m';
+function topOf(o) { let k = null; for (const j in o) if (o[j] > 0 && (k === null || o[j] > o[k])) k = j; return k; }
+function statBars(o, nameOf, colOf) {
+  const keys = Object.keys(o).filter(k => o[k] > 0).sort((a, b) => o[b] - o[a]);
+  const max = keys.length ? o[keys[0]] : 1;
+  return keys.map(k => `<div class="srow"${colOf ? ` style="--c:${colOf(k)}"` : ''}><span>${nameOf(k)}</span><div class="bar"><i style="width:${Math.max(4, Math.round(100 * o[k] / max))}%"></i></div><em>${fmtNum(o[k])}</em></div>`).join('');
+}
+const achTabs = () => `<div class="seg ptabs" role="tablist"><button data-tab="ach" role="tab" aria-selected="${panelKind === 'ach'}">Erfolge</button><button data-tab="stats" role="tab" aria-selected="${panelKind === 'stats'}">Statistik</button></div>`;
+function renderAch() {
+  const pts = rankPts(), next = RANKS.find(r => r[0] > pts);
+  $('panelTitle').textContent = 'Erfolge';
+  $('panelSub').textContent = `${rankName(pts)} · ${pts} Rangpunkte` + (next ? ` · noch ${next[0] - pts} bis ${next[1]}` : ' · höchster Rang');
+  $('panelBody').innerHTML = achTabs() + ACHIEVEMENTS.map(a => {
+    const l = ach[a.id], v = Math.max(0, Number(a.val()) || 0), goal = a.t[Math.min(2, l)];
+    const sub = l >= 3 ? `Gold erreicht · ${fmtNum(v)}${a.unit}` : `${ACH_TIER[l]}: ${fmtNum(Math.min(v, goal))} / ${fmtNum(goal)}${a.unit}`;
+    return `<div class="mrow ach"><i class="abadge t${l}" aria-label="${l ? ACH_TIER[l - 1] : 'offen'}"></i><div><b>${a.name}</b>
+      <div class="bar"><i style="width:${l >= 3 ? 100 : Math.round(100 * Math.min(1, v / goal))}%"></i></div><small>${sub}</small></div>
+      ${l >= 3 ? '<div class="rw"><svg class="ic sm"><use href="#i-check"/></svg></div>' : `<div class="rw">${coinHtml}+${ACH_COIN[l]}</div>`}</div>`;
+  }).join('');
+}
+function renderStats() {
+  $('panelTitle').textContent = 'Statistik';
+  $('panelSub').textContent = 'Alle Läufe seit Beginn, mit allen Helden.';
+  if (!stats.runs) { $('panelBody').innerHTML = achTabs() + '<div class="sempty">Noch keine Läufe. Starte deinen ersten Lauf!</div>'; return; }
+  const cell = (v, l) => `<div class="scell"><b>${v}</b><small>${l}</small></div>`;
+  const fav = HEROES.find(h => h.id === topOf(stats.byHero));
+  const cause = topOf(stats.causes);
+  const heroName = id => (HEROES.find(h => h.id === id) || { name: id }).name;
+  const heroCol = id => (HEROES.find(h => h.id === id) || { color: '#ffc83d' }).color;
+  $('panelBody').innerHTML = achTabs() + '<div class="sgrid">'
+    + cell(fmtNum(stats.runs), 'Läufe') + cell(fmtDist(stats.totalDist), 'Gesamtstrecke')
+    + cell(fmtDist(stats.bestDist), 'Beste Strecke') + cell(fmtDist(stats.bestClean), 'Ohne Stolpern')
+    + cell('×' + fmtNum(stats.bestCombo), 'Beste Kombo') + cell(fmtNum(stats.near), 'Haarscharf')
+    + `<div class="scell"><b style="display:flex;align-items:center;gap:6px">${coinHtml}${fmtNum(stats.coinsTotal)}</b><small>Münzen gesamt</small></div>`
+    + (STAT_NUM.includes('dares') ? cell(fmtNum(stats.dares), 'Mutproben') : '') + (STAT_NUM.includes('krake') ? cell(fmtNum(stats.krake), 'Krake vertrieben') : '')
+    + cell(cause ? CAUSE_NAME[cause] || cause : '–', 'Häufigster Crash') + '</div>'
+    + (fav ? `<div class="slabel">Lieblingsheld</div><div class="sfav" style="--c:${fav.color}"><img src="${portraits[fav.id] || ''}" alt=""><div><b>${fav.name}</b><small>${fmtNum(stats.byHero[fav.id])} von ${fmtNum(stats.runs)} Läufen</small></div></div>` : '')
+    + `<div class="slabel">Läufe je Held</div>` + statBars(stats.byHero, heroName, heroCol)
+    + (cause ? `<div class="slabel">Crash-Ursachen</div>` + statBars(stats.causes, k => CAUSE_NAME[k] || k, () => '#ff7a6b') : '');
 }
 const coinHtml = '<span class="coin"></span>';
+// Game Over: Punktzahl kurz hochzählen (höchstens 0,55 s); bei reduzierter Bewegung sofort der Endwert
+const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+function countUp(el, to) {
+  cancelAnimationFrame(countUp.raf);
+  if (reduceMotion.matches || calm || to <= 0) { el.textContent = to.toLocaleString('de-DE'); return; }
+  const t0 = performance.now(), dur = 550;
+  const step = now => {
+    const k = Math.max(0, Math.min(1, (now - t0) / dur)), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = Math.round(to * e).toLocaleString('de-DE');
+    if (k < 1) countUp.raf = requestAnimationFrame(step);
+  };
+  el.textContent = '0'; countUp.raf = requestAnimationFrame(step);
+}
+// "Nächstes Ziel": das am weitesten fortgeschrittene offene Ziel (eigene Bestleistung oder offene Mission)
+function overGoal(g, prevBestDist) {
+  const d = Math.floor(g.dist);
+  let pick = null, ratio = -1;
+  if (prevBestDist > d) { pick = 'best'; ratio = d / prevBestDist; }
+  for (const m of missions) if (!m.done && m.progress / m.target > ratio) { pick = m; ratio = m.progress / m.target; }
+  if (daily.type && !daily.done && daily.progress / daily.target > ratio) { pick = 'daily'; ratio = daily.progress / daily.target; }
+  $('overGoal').classList.toggle('hidden', !pick);
+  if (!pick) return null;
+  $('goalBar').style.width = '0%';
+  if (pick === 'best') {
+    $('goalText').textContent = `Noch ${fmtNum(prevBestDist - d)} m bis zu deiner Bestleistung`;
+    $('goalRw').innerHTML = '';
+    $('goalSub').textContent = `${fmtNum(d)} / ${fmtNum(prevBestDist)} m`;
+  } else if (pick === 'daily') {
+    $('goalText').textContent = 'Tagesaufgabe: ' + dailyText();
+    $('goalRw').innerHTML = `${coinHtml}+${dailyReward()}`;
+    $('goalSub').textContent = `${fmtNum(daily.progress)} / ${fmtNum(daily.target)} · Serie ${daily.streak}`;
+  } else {
+    $('goalText').textContent = missionText(pick);
+    $('goalRw').innerHTML = `${coinHtml}+${pick.reward}`;
+    $('goalSub').textContent = `${fmtNum(pick.progress)} / ${fmtNum(pick.target)} · noch ${fmtNum(pick.target - pick.progress)}`;
+  }
+  const w = Math.round(100 * Math.min(1, ratio)) + '%';
+  requestAnimationFrame(() => requestAnimationFrame(() => { $('goalBar').style.width = w; }));
+  return typeof pick === 'string' ? null : pick;
+}
 let panelKind = '';
 function renderPanel() {
   $('panelCoins').textContent = bank.toLocaleString('de-DE');
-  if (panelKind === 'missions') {
+  if (panelKind === 'stats') renderStats();
+  else if (panelKind === 'ach') renderAch();
+  else if (panelKind === 'missions') {
     $('panelTitle').textContent = 'Missionen';
     const left = 2 - (mdone % 2);
     $('panelSub').textContent = `Punkte-Multiplikator ×${scoreMult()} · ${mdone} geschafft` + (scoreMult() < 10 ? ` · noch ${left} bis ×${scoreMult() + 1}` : '');
-    $('panelBody').innerHTML = missions.map(m => `<div class="mrow${m.done ? ' done' : ''}"><div><b>${missionText(m)}</b>
+    dailyRoll();
+    $('panelBody').innerHTML = dailyCard() + '<div class="slabel">Missionen</div>' + missions.map(m => `<div class="mrow${m.done ? ' done' : ''}"><div><b>${missionText(m)}</b>
       <div class="bar"><i style="width:${Math.round(100 * m.progress / m.target)}%"></i></div>
       <small>${m.done ? 'Geschafft' : `${m.progress.toLocaleString('de-DE')} / ${m.target.toLocaleString('de-DE')}`}</small></div>
       <div class="rw">${coinHtml}+${m.reward}</div></div>`).join('');
@@ -2874,9 +3207,24 @@ function renderPanel() {
     }).join('');
   }
 }
+// Tagesaufgabe: ganz oben im Missions-Panel, mit Serie (Belohnung steigt bis Tag 7)
+function dailyCard() {
+  if (!daily.type) return '';
+  const pct = Math.round(100 * daily.progress / daily.target), day = Math.min(7, daily.streak + (daily.done ? 0 : 1));
+  return `<div class="dcard${daily.done ? ' done' : ''}"><div class="dhead"><small>Tagesaufgabe</small><span class="pill dstreak">Serie ${daily.streak} ${daily.streak === 1 ? 'Tag' : 'Tage'}</span></div>
+    <div class="mrow"><div><b>${dailyText()}</b>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <small>${daily.done ? 'Geschafft – morgen gibt es eine neue Aufgabe' : `${fmtNum(daily.progress)} / ${fmtNum(daily.target)} · neu ab Mitternacht`}</small>
+      <div class="pips">${[1, 2, 3, 4, 5, 6, 7].map(i => `<i class="${i <= daily.streak ? 'on' : i === day && !daily.done ? 'next' : ''}"></i>`).join('')}</div></div>
+      <div class="rw">${daily.done ? '<svg class="ic sm"><use href="#i-check"/></svg>' : coinHtml + '+' + dailyReward()}</div></div></div>`;
+}
 function openPanel(kind) { panelKind = kind; renderPanel(); state = 'panel'; showScreen('panel'); }
 $('missionsBtn').onclick = () => openPanel('missions');
 $('upgradesBtn').onclick = () => openPanel('upgrades');
+$('statsBtn').onclick = () => openPanel('ach');
+$('rankLine').onclick = () => openPanel('ach');
+$('panelBody').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (t) { panelKind = t.dataset.tab; renderPanel(); } });
+function achToast(got) { if (got.length) toast(got.length === 1 ? `ERFOLG: ${got[0].a.name.toUpperCase()} ${ACH_TIER[got[0].tier].toUpperCase()}  +${ACH_COIN[got[0].tier]}` : `${got.length} ERFOLGE  +${got.reduce((s, x) => s + ACH_COIN[x.tier], 0)}`, '#ffd84a'); }
 $('panelClose').onclick = () => { state = 'menu'; buildCards(); showScreen('menu'); };
 $('panelBody').addEventListener('click', e => {
   const b = e.target.closest('[data-upg]');
@@ -2885,16 +3233,10 @@ $('panelBody').addEventListener('click', e => {
   const nowMs = performance.now();
   if (l >= 5 || bank < cost || nowMs - (renderPanel.lastBuy || 0) < 450) return;
   renderPanel.lastBuy = nowMs;
-  bank -= cost; upg[id] = l + 1; store.set('bank', bank); store.set('upg', upg);
+  bank -= cost; upg[id] = l + 1; store.set('bank', bank); store.set('upg', upg); achToast(checkAch());
   sfx.init(); sfx.unlock(); renderPanel();
 });
 $('reviveBtn').onclick = revive;
-document.querySelectorAll('.gfxBtn').forEach(b => b.addEventListener('click', () => {
-  const order = ['auto', '2', '1', '0'];
-  gfxMode = order[(order.indexOf(gfxMode) + 1) % order.length];
-  if (gfxMode === 'auto') { gfxAuto = 2; store.set('gfxAuto', 2); }
-  store.set('gfx', gfxMode); applyGfx();
-}));
 function updateShowUI() {
   const h = HEROES[showIdx], has = owned.includes(h.id), sel = selected === h.id;
   $('show').style.setProperty('--hc', h.color);
@@ -2922,6 +3264,7 @@ $('showAct').onclick = () => {
   if (!owned.includes(h.id)) {
     if (bank < h.cost) return;
     bank -= h.cost; owned.push(h.id); store.set('bank', bank); store.set('owned', owned); sfx.init(); sfx.unlock();
+    achToast(checkAch());
   }
   selected = h.id; store.set('selected', selected); updateShowUI();
 };
@@ -2936,7 +3279,7 @@ $('showAct').onclick = () => {
 }
 
 let runDoneBefore = [];
-function startGame() { refreshMissions(); runDoneBefore = missions.filter(m => m.done); sfx.init(); sfx.setZone(0, true); sfx.startMusic(); newGame(); state = 'play'; showScreen(null); updateHUD(); }
+function startGame() { toastClear(); achRun = []; refreshMissions(); runDoneBefore = missions.filter(m => m.done); sfx.init(); sfx.setZone(0, true); sfx.startMusic(); newGame(); state = 'play'; showScreen(null); updateHUD(); }
 // Nach "Weiter" läuft erst ein Countdown 3 – 2 – 1; solange bleibt der Zustand 'pause' (keine Eingaben ans Spiel)
 let resumeTimer = null;
 function stopCountdown() { clearTimeout(resumeTimer); resumeTimer = null; $('count').classList.add('hidden'); }
@@ -2956,10 +3299,9 @@ function togglePause() {
 }
 function updateMuteBtn() {
   $('muteBtn').classList.toggle('muted', sfx.muted);
-  document.querySelectorAll('.muteRow').forEach(b => { b.textContent = 'Ton: ' + (sfx.muted ? 'Aus' : 'An'); });
+  syncSettings();
 }
 $('muteBtn').onclick = () => { sfx.init(); sfx.toggle(); updateMuteBtn(); };
-document.querySelectorAll('.muteRow').forEach(b => b.addEventListener('click', $('muteBtn').onclick));
 updateMuteBtn();
 $('playBtn').onclick = startGame;
 $('againBtn').onclick = startGame;
@@ -2973,6 +3315,121 @@ $('powerBtn').addEventListener('click', activatePower);
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (b) b.blur(); });
 glCanvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (state === 'play') togglePause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && (state === 'play' || resumeTimer)) togglePause(); });
+
+// ---------- Einstellungen ----------
+// Eigene Ebene über Menü oder Pause; der Spielzustand bleibt dabei unverändert.
+function volOf(k) { const g = k === 'vol_music' ? sfx.musicVol : sfx.fxVol; const v = Number(g != null ? g : store.get(k, 1)); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; }
+function setOpen() { return !$('settings').classList.contains('hidden'); }
+function syncSettings() {
+  if (typeof $ !== 'function' || !$('settings')) return;
+  document.body.classList.toggle('calm', calm);
+  $('setSound').setAttribute('aria-checked', String(!sfx.muted));
+  for (const [id, k] of [['setMusic', 'vol_music'], ['setFx', 'vol_fx']]) {
+    const v = Math.round(volOf(k) * 100), el = $(id);
+    if (document.activeElement !== el) el.value = v;
+    el.style.setProperty('--v', v + '%'); $(id + 'V').textContent = v + ' %';
+    el.closest('.setrow').classList.toggle('off', sfx.muted);
+  }
+  for (const b of $('setGfx').children) b.setAttribute('aria-checked', String(b.dataset.g === gfxMode));
+  $('setGfxHelp').textContent = gfxMode === 'auto' ? `Auto passt die Qualität an dein Gerät an – zurzeit: ${GFX_LABEL[gfxAuto]}.` : 'Feste Qualität. Bei Ruckeln eine Stufe niedriger wählen.';
+  $('setCalm').setAttribute('aria-checked', String(calm));
+  $('setSave').classList.toggle('hidden', state !== 'menu');
+}
+function openSettings() { syncSettings(); $('settings').classList.remove('hidden'); }
+function closeSettings() { closeDlg(); $('settings').classList.add('hidden'); if (state === 'menu') buildCards(); }
+$('menuSetBtn').onclick = openSettings;
+$('pauseSetBtn').onclick = openSettings;
+$('setClose').onclick = closeSettings;
+$('settings').addEventListener('click', e => { if (e.target === $('settings')) closeSettings(); });
+$('setSound').onclick = () => { sfx.init(); sfx.toggle(); updateMuteBtn(); };
+function volInput(id, key, setter) {
+  const el = $(id);
+  el.addEventListener('input', () => {
+    const v = Math.max(0, Math.min(100, Number(el.value) || 0)) / 100;
+    if (typeof sfx[setter] === 'function') sfx[setter](v); else store.set(key, v); // Schnittstelle vom Audio-Bereich (speichert selbst)
+    syncSettings();
+  });
+  return el;
+}
+volInput('setMusic', 'vol_music', 'setMusicVol');
+volInput('setFx', 'vol_fx', 'setFxVol').addEventListener('change', () => { sfx.init(); sfx.coin(3); }); // Hörprobe
+$('setGfx').addEventListener('click', e => {
+  const b = e.target.closest('[data-g]'); if (!b || b.dataset.g === gfxMode) return;
+  gfxMode = b.dataset.g;
+  if (gfxMode === 'auto') { gfxAuto = 2; store.set('gfxAuto', 2); }
+  store.set('gfx', gfxMode); applyGfx();
+});
+$('setCalm').onclick = () => { calm = !calm; store.set('calm', calm); syncSettings(); };
+$('setTut').onclick = () => {
+  tutStep = 0; tutShown = -1; store.set('tut', 0);
+  $('setTut').textContent = state === 'menu' ? 'Kommt beim nächsten Lauf' : 'Kommt gleich nach dem Weiterlaufen';
+  setTimeout(() => { $('setTut').textContent = 'Tutorial erneut zeigen'; }, 2200);
+};
+// Bestätigungsdialog (eigener, kein confirm())
+let dlgYes = null;
+function openDlg(o) {
+  $('dlgTitle').textContent = o.title; $('dlgText').textContent = o.text;
+  $('dlgYes').textContent = o.yes; $('dlgYes').className = 'btn small' + (o.danger ? ' danger solid' : '');
+  $('dlgNo').textContent = o.no || 'Abbrechen';
+  $('dlgArea').classList.toggle('hidden', o.area == null); $('dlgArea').value = o.area || ''; $('dlgArea').readOnly = !!o.readOnly;
+  $('dlgMsg').textContent = ''; $('dlgMsg').className = 'dlgmsg';
+  dlgYes = o.onYes; $('dlg').classList.remove('hidden');
+}
+function closeDlg() { dlgYes = null; $('dlg').classList.add('hidden'); }
+function dlgMsg(t, err) { $('dlgMsg').textContent = t; $('dlgMsg').className = 'dlgmsg' + (err ? ' err' : ''); }
+$('dlgNo').onclick = closeDlg;
+$('dlgYes').onclick = () => { if (dlgYes) dlgYes(); };
+// Spielstand: alle Schlüssel herorush_* außer technischen Merkern
+const SAVE_SKIP = ['herorush_gfxAuto'];
+function saveKeys() { const ks = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('herorush_') && !SAVE_SKIP.includes(k)) ks.push(k); } } catch (e) {} return ks; }
+function exportSave() {
+  const o = {}; for (const k of saveKeys()) o[k.slice(9)] = localStorage.getItem(k);
+  return 'HR1:' + btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+}
+function parseSave(txt) {
+  const m = String(txt || '').replace(/\s+/g, '').match(/^HR1:([A-Za-z0-9+/=]+)$/);
+  if (!m) return null;
+  try {
+    const o = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    const out = {};
+    for (const k in o) if (Object.prototype.hasOwnProperty.call(o, k)) {
+      if (!/^[A-Za-z0-9_]{1,32}$/.test(k) || typeof o[k] !== 'string' || o[k].length > 20000) return null;
+      JSON.parse(o[k]); out[k] = o[k];
+    }
+    return Object.keys(out).length ? out : null;
+  } catch (e) { return null; }
+}
+function wipeSave() { for (const k of saveKeys()) try { localStorage.removeItem(k); } catch (e) {} try { localStorage.removeItem('herorush_gfxAuto'); } catch (e) {} }
+$('setExport').onclick = () => {
+  const code = exportSave();
+  openDlg({ title: 'Spielstand sichern', text: 'Kopiere diesen Text und heb ihn gut auf. Mit „Wiederherstellen" holst du den Stand später zurück.', area: code, readOnly: true, yes: 'Kopieren', no: 'Fertig',
+    onYes: () => {
+      const a = $('dlgArea'); a.focus(); a.select(); a.setSelectionRange(0, a.value.length);
+      const ok = () => dlgMsg('Kopiert.'), manual = () => dlgMsg('Text ist markiert – bitte selbst kopieren.');
+      try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(ok, () => { try { document.execCommand('copy') ? ok() : manual(); } catch (e) { manual(); } }); else document.execCommand('copy') ? ok() : manual(); } catch (e) { manual(); }
+    } });
+};
+$('setImport').onclick = () => {
+  openDlg({ title: 'Spielstand wiederherstellen', text: 'Füge den gesicherten Text ein. Dein aktueller Spielstand wird dabei ersetzt.', area: '', yes: 'Wiederherstellen', danger: true,
+    onYes: () => {
+      const o = parseSave($('dlgArea').value);
+      if (!o) { dlgMsg('Das ist kein gültiger Spielstand.', true); return; }
+      wipeSave(); for (const k in o) try { localStorage.setItem('herorush_' + k, o[k]); } catch (e) {}
+      location.reload();
+    } });
+};
+$('setReset').onclick = () => {
+  openDlg({ title: 'Spielstand zurücksetzen?', text: 'Münzen, Helden, Upgrades, Missionen, Rekord und Statistik werden gelöscht. Das lässt sich nicht rückgängig machen.', yes: 'Zurücksetzen', danger: true,
+    onYes: () => { wipeSave(); location.reload(); } });
+};
+// Tastatur: solange die Einstellungen offen sind, gehen keine Tasten ans Spiel; Esc schließt
+window.addEventListener('keydown', e => {
+  if (!setOpen()) return;
+  e.stopImmediatePropagation();
+  if (e.key === 'Escape') { if (!$('dlg').classList.contains('hidden')) closeDlg(); else closeSettings(); }
+}, true);
+syncSettings();
 
 // ---------- Loop ----------
 let last = performance.now(), slowT = 0;
