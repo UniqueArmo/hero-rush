@@ -503,7 +503,7 @@ const sfx = (() => {
   //            Effekte -> fxGain -> master. master = 0,5 bzw. 0 bei Stummschaltung.
   let ac = null, master = null, musicGain = null, fxGain = null, lp = null, bus = null, noiseBuf = null;
   let musicTimer = null, step = 0, nextT = 0, cur = 0, pending = -1, menuMode = false;
-  let mCombo = false, mDanger = false, mPower = false;
+  let mCombo = false, mDanger = false, mPower = false, mBoss = false;
   let muted = store.get('muted', false) === true;
   const vol01 = (k) => { const v = Number(store.get(k, 1)); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; };
   let volMusic = vol01('vol_music'), volFx = vol01('vol_fx');
@@ -547,40 +547,127 @@ const sfx = (() => {
     src.connect(g); g.connect(fxGain); src.start(t, Math.random() * 0.2); src.stop(t + dur + 0.02);
   }
 
-  // ----- Musik: drei Stücke (Index = Viertel % 3, wie THEMES), je 16 Schritte x 4 Takte -----
+  // ----- Musik: ein Stück je Welt der Reise (Index 0–12), je 16 Schritte x 4 Takte, Form A A B A -----
+  // Alle Stücke auf demselben 0,13-s-Raster; "langsam" heißt: Stimmen spielen nur jeden 2./4. Schritt und klingen länger.
   const semi = (r, s) => r * Math.pow(2, s / 12);
+  const P0 = { // Standardwerte, je Stück überschrieben
+    bassType: 'triangle', bassVol: 0.55, bassDur: 0.2, bassEvery: 2, walk: null,
+    arpType: 'square', arpVol: 0.1, arpDur: 0.09, arpEvery: 1, arpOct: 4, arp2: null, arp2Vol: 0, wave: 0,
+    kick: s => s % 4 === 0, kickVol: 0.7, hat: s => s % 4 === 2, hatVol: 0.04, swing: 0,
+    pad: null, swell: 0, jingle: [0, 3, 7, 12],
+  };
   const PIECES = [
-    { // Abendviertel – das bisherige Stück
-      bass: [55, 55, 65.41, 49], arp: [0, 7, 12, 7, 0, 7, 15, 12], arpType: 'square', arpVol: 0.1,
-      kick: s => s % 4 === 0, hat: s => s % 4 === 2, hatVol: 0.04, jingle: [0, 3, 7, 12],
+    { // 0 Hero City – das bisherige Abend-Stück (A-Teil unverändert)
+      root: 55, bass: [0, 0, 3, -2], arp: [0, 7, 12, 7, 0, 7, 15, 12],
+      bassB: [3, 3, -2, 0], arpB: [0, 7, 12, 15, 12, 7, 3, 7],
     },
-    { // Neonviertel – Moll, Sägezahn, Hi-Hat auf jedem ungeraden Schritt
-      bass: [0, 0, -4, -2].map(s => semi(61.74, s)), arp: [0, 12, 7, 12, 3, 12, 7, 15], arpType: 'sawtooth', arpVol: 0.07,
-      kick: s => s % 4 === 0, hat: s => s % 2 === 1, hatVol: 0.03, jingle: [0, 3, 7, 12],
+    { // 1 Paris – Musette: Rechteck + leicht verstimmtes Dreieck (Akkordeon-artig), Dur, leichter Schritt
+      root: 73.42, bass: [0, 5, 7, 0], arp: [0, 4, 7, 12, 11, 7, 4, 2], arpType: 'square', arpVol: 0.055, arp2: 'triangle', arp2Vol: 0.09, arpDur: 0.12,
+      bassB: [-3, 2, 7, 0], arpB: [12, 11, 9, 7, 9, 7, 4, 7],
+      kick: s => s % 8 === 0, kickVol: 0.6, hat: s => s % 8 === 4, hatVol: 0.035, jingle: [0, 4, 7, 12],
     },
-    { // Morgenviertel – Dur, Dreieck, Kick nur auf 0 und 8
-      bass: [0, 5, 7, 5].map(s => semi(65.41, s)), arp: [0, 4, 7, 12, 7, 4, 0, 4], arpType: 'triangle', arpVol: 0.16,
-      kick: s => s % 8 === 0, hat: s => s % 4 === 2, hatVol: 0.03, jingle: [0, 4, 7, 12],
+    { // 2 London – Marsch, gerade; B-Teil: Glocken-Viertelschlag (alte, freie Westminster-Tonfolge) im halben Tempo
+      root: 58.27, bass: [0, 0, 5, 7], arp: [0, 7, 12, 16, 12, 7, 4, 7], arpVol: 0.085,
+      bassB: [0, 5, 7, 0], arpB: [16, 12, 14, 7, 7, 14, 16, 12], arpRootB: true, arpEveryB: 2, arpTypeB: 'triangle', arpVolB: 0.17, arpDurB: 0.24,
+      hat: s => s % 4 === 2 || s === 15, hatVol: 0.035, jingle: [0, 4, 7, 12],
     },
-  ];
-  // Plant genau einen Schritt zur Zeit t. Höchstens 5 Oszillatoren je Schritt.
+    { // 3 Rom – Moll, absteigender Bass, warmes Dreieck
+      root: 82.41 / 2, bass: [0, -2, -4, -5], arp: [0, 3, 7, 12, 10, 7, 3, 7], arpType: 'triangle', arpVol: 0.15,
+      bassB: [-4, -5, 0, 0], arpB: [12, 10, 8, 7, 8, 7, 3, 2],
+      kick: s => s % 4 === 0, hat: s => s % 4 === 2, hatVol: 0.03,
+    },
+    { // 4 New York – geswingt, laufender Bass, Septakkord
+      root: 49, bass: [0, 5, 0, 7], walk: [0, 4, 7, 9], bassEvery: 4, bassDur: 0.24, arp: [0, 4, 7, 10, 9, 7, 4, 2], arpVol: 0.075, arpEvery: 2, arpDur: 0.12,
+      bassB: [5, 5, 0, 7], arpB: [10, 9, 7, 4, 3, 4, 7, 10],
+      kick: s => s % 8 === 0, hat: s => s % 4 === 2 || s % 4 === 3, hatVol: 0.035, swing: 0.035, jingle: [0, 4, 7, 10],
+    },
+    { // 5 Tokio – pentatonisch, schnell, hell
+      root: 69.3, bass: [0, 0, -3, 2], arp: [0, 7, 12, 9, 7, 4, 2, 4], arpVol: 0.08, arpOct: 8,
+      bassB: [-3, -3, 2, 0], arpB: [12, 9, 7, 9, 4, 7, 2, 0],
+      kick: s => s % 4 === 0, hat: s => s % 2 === 1, hatVol: 0.025, jingle: [0, 2, 4, 7, 9],
+    },
+    { // 6 Dubai – Hidschas-Tonleiter, tänzelnder Kick
+      root: 61.74, bass: [0, 0, 1, 0], arp: [0, 1, 4, 5, 7, 5, 4, 1], arpType: 'triangle', arpVol: 0.15, arpOct: 8,
+      bassB: [5, 5, 1, 0], arpB: [7, 8, 7, 5, 4, 5, 4, 1],
+      kick: s => s === 0 || s === 3 || s === 8 || s === 11, kickVol: 0.6, hat: s => s === 6 || s === 14, hatVol: 0.04, jingle: [0, 1, 4, 7],
+    },
+    { // 7 Wüste – weit, Bordun-Bass, Melodie im halben Tempo
+      root: 55, bass: [0, 0, 0, 1], bassEvery: 8, bassDur: 0.9, arp: [0, 1, 4, 7, 8, 7, 4, 1], arpType: 'triangle', arpVol: 0.17, arpEvery: 2, arpDur: 0.24,
+      bassB: [5, 5, 1, 0], arpB: [8, 7, 4, 5, 4, 1, 0, 1],
+      kick: s => s === 0 || s === 10, kickVol: 0.55, hat: s => s === 6 || s === 14, hatVol: 0.025, jingle: [0, 1, 4, 7],
+    },
+    { // 8 Meer – ruhig, wellenartig an- und abschwellende Sinus-Bögen
+      root: 65.41, bass: [0, -3, -7, -5], bassEvery: 8, bassDur: 0.8, bassType: 'sine', bassVol: 0.6,
+      arp: [0, 4, 7, 11, 12, 11, 7, 4], arpType: 'sine', arpVol: 0.2, arpEvery: 2, arpDur: 0.3, wave: 0.5,
+      bassB: [-7, -5, 0, 0], arpB: [12, 14, 16, 14, 12, 11, 7, 4],
+      kick: s => s === 0, kickVol: 0.45, hat: () => false,
+      pad: { type: 'triangle', vol: 0.05, dur: 2.0, atk: 0.6, oct: 4, iv: [4, 7, 4, 2] }, jingle: [0, 4, 7, 12],
+    },
+    { // 9 Über den Wolken – luftig, hoch (lydisch)
+      root: 73.42, bass: [0, 2, 0, -5], bassVol: 0.4, arp: [0, 7, 11, 14, 18, 14, 11, 7], arpType: 'triangle', arpVol: 0.1, arpOct: 8,
+      bassB: [2, 2, -5, 0], arpB: [19, 18, 14, 11, 14, 11, 7, 6],
+      kick: s => s % 8 === 0, kickVol: 0.5, hat: s => s % 4 === 2, hatVol: 0.02,
+      pad: { type: 'sine', vol: 0.06, dur: 1.9, atk: 0.4, oct: 8, iv: [7, 7, 6, 4] }, jingle: [0, 4, 7, 11],
+    },
+    { // 10 Orbit – weite Flächen, langsames Arpeggio
+      root: 58.27, bass: [0, 0, -2, -4], bassEvery: 8, bassDur: 0.9, bassType: 'sine', bassVol: 0.6,
+      arp: [0, 7, 14, 12, 7, 14, 19, 12], arpType: 'sine', arpVol: 0.2, arpEvery: 2, arpDur: 0.4,
+      bassB: [-4, -2, 0, 0], arpB: [12, 14, 19, 21, 19, 14, 12, 7],
+      kick: s => s === 0, kickVol: 0.5, hat: s => s === 8, hatVol: 0.02,
+      pad: { type: 'triangle', vol: 0.06, dur: 2.1, atk: 0.7, oct: 4, iv: [7, 7, 10, 7] }, jingle: [0, 7, 12, 14],
+    },
+    { // 11 Weltall – geheimnisvoll, Ganztonfarben, sehr ruhig
+      root: 51.91, bass: [0, 0, 2, -2], bassEvery: 16, bassDur: 1.8, bassType: 'sine', bassVol: 0.65,
+      arp: [0, 6, 12, 14, 18, 14, 12, 6], arpType: 'sine', arpVol: 0.22, arpEvery: 2, arpDur: 0.45, arpOct: 8,
+      bassB: [-2, -2, 0, 0], arpB: [18, 20, 18, 14, 12, 14, 12, 6],
+      kick: s => s === 0, kickVol: 0.4, hat: () => false,
+      pad: { type: 'triangle', vol: 0.07, dur: 2.1, atk: 0.8, oct: 4, iv: [6, 4, 6, 8] }, jingle: [0, 6, 12, 14],
+    },
+    { // 12 Schwarzes Loch – tief, dunkel, Herzschlag, schwillt über ca. 16 Takte langsam an
+      root: 41.2, bass: [0, 0, 1, -1], bassEvery: 8, bassDur: 1.0, bassType: 'sine', bassVol: 0.75,
+      arp: [0, 1, 0, -2, 0, 3, 1, 0], arpType: 'triangle', arpVol: 0.22, arpEvery: 4, arpDur: 0.5, arpOct: 4,
+      bassB: [1, 1, -1, 0], arpB: [3, 1, 0, -2, -5, -2, 0, 1],
+      kick: s => s === 0 || s === 2 || s === 8 || s === 10, kickVol: 0.55, hat: () => false,
+      pad: { type: 'sawtooth', vol: 0.03, dur: 2.1, atk: 0.9, oct: 2, iv: [0, 1, 0, -1] }, swell: 16, jingle: [0, 1, 3, 7],
+    },
+  ].map(p => Object.assign({}, P0, p));
+  let pieceStep = 0; // Schritt, an dem das aktuelle Stück begann (für das Anschwellen)
+  let nOsc = 0;
+  function v(t, f, dur, type, vol, slide, atk) { if (nOsc >= 5) return; nOsc++; toneAt(t, f, dur, type, vol, slide, bus, atk); } // Grenze: höchstens 5 je Schritt
+  // Plant genau einen Schritt zur Zeit t.
   function playStep(t) {
     const s16 = step % 16;
-    if (s16 === 0 && pending >= 0) { cur = pending; pending = -1; } // Stückwechsel nur am Taktanfang
-    const P = PIECES[cur], b = P.bass[Math.floor(step / 16) % 4], dest = bus;
-    if (step % 2 === 0) toneAt(t, b * 2, 0.2, 'triangle', 0.55, null, dest);                 // Bass
-    const a = b * 4 * Math.pow(2, P.arp[step % 8] / 12);
-    toneAt(t, a, 0.09, P.arpType, P.arpVol, null, dest);                                     // Arpeggio
+    if (s16 === 0 && pending >= 0) { cur = pending; pending = -1; pieceStep = step; } // Stückwechsel nur am Taktanfang
+    const P = PIECES[cur], bar = Math.floor(step / 16) % 4;
+    const B = !menuMode && Math.floor(step / 64) % 4 === 2;                              // Form A A B A
+    const b = semi(P.root, (B ? P.bassB : P.bass)[bar]);
+    const sw = P.swing && step % 2 === 1 ? P.swing : 0, ts = t + sw;
+    const sv = P.swell ? Math.min(1, 0.35 + 0.65 * (step - pieceStep) / (16 * P.swell)) : 1; // langsames Anschwellen
+    nOsc = 0;
+    if (step % P.bassEvery === 0) {                                                            // Bass (ggf. laufend)
+      const wf = P.walk ? semi(b, P.walk[(s16 >> 2) % 4]) : b;
+      v(ts, wf * 2, P.bassDur, P.bassType, P.bassVol * sv);
+    }
+    if (!menuMode && (mPower || mBoss ? s16 % 2 === 0 : P.kick(s16))) v(t, 130, 0.1, 'sine', mPower || mBoss ? 0.7 : P.kickVol, 45); // Kick
+    const ev = B && P.arpEveryB ? P.arpEveryB : P.arpEvery;
+    const a = (B && P.arpRootB ? P.root : b) * P.arpOct * Math.pow(2, (B ? P.arpB : P.arp)[Math.floor(step / ev) % 8] / 12);
+    if (step % ev === 0) {                                                                    // Arpeggio
+      const w = P.wave ? 1 - P.wave + P.wave * Math.sin(Math.PI * s16 / 16) : 1;              // Wellen-Bogen je Takt
+      const ty = B && P.arpTypeB || P.arpType, vo = (B && P.arpVolB || P.arpVol) * w * sv, du = B && P.arpDurB || P.arpDur;
+      v(ts, a, du, ty, vo, null, du > 0.2 ? 0.02 : 0);
+      if (P.arp2) v(ts, a * 1.003, du, P.arp2, P.arp2Vol * w * sv, null, 0.008);           // Akkordeon: zweite, leicht verstimmte Stimme
+    }
     if (menuMode) return;                                                                     // Menü: nur Bass + Arpeggio
-    if (mPower ? s16 % 2 === 0 : P.kick(s16)) toneAt(t, 130, 0.1, 'sine', 0.7, 45, dest);    // Kick
-    if (P.hat(s16) && !(mPower && s16 % 2 === 0)) toneAt(t, 4000, 0.03, 'square', P.hatVol, null, dest); // Hi-Hat
-    if (mCombo && step % 2 === 1) toneAt(t, a * 2, 0.12, 'sine', 0.05, null, dest);         // Kombo-Stimme
+    if (mBoss && step % 2 === 1) v(t, b * (s16 === 7 || s16 === 15 ? 4.238 : 4), 0.08, 'sawtooth', 0.06); // Krake: treibender Puls mit Halbton-Reibung
+    if (P.hat(s16) && !((mPower || mBoss) && s16 % 2 === 0)) v(ts, 4000, 0.03, 'square', P.hatVol);
+    if (mCombo && step % 2 === 1) v(ts, a * 2, 0.12, 'sine', 0.05);                           // Kombo-Stimme
+    if (P.pad && s16 === 0) v(t, semi(b * P.pad.oct, P.pad.iv[bar]), P.pad.dur, P.pad.type, P.pad.vol * sv, null, P.pad.atk); // Fläche
   }
   // Vorausplaner: alle Schritte der nächsten 0,2 s fest auf die Audio-Uhr legen
   function tick() {
     if (!ac) return;
     const now = ac.currentTime;
-    if (nextT < now - 0.3) { nextT = now + 0.05; step = 0; } // App war weg: neu aufsetzen statt nachholen
+    if (nextT < now - 0.3) { nextT = now + 0.05; step = 0; pieceStep = 0; } // App war weg: neu aufsetzen statt nachholen
     while (nextT < now + AHEAD) { playStep(nextT); nextT += STEP; step++; }
   }
   function newBus() {
@@ -588,7 +675,7 @@ const sfx = (() => {
   }
   function setLevel(tc) { if (musicGain) musicGain.gain.setTargetAtTime(musicLevel(), ac.currentTime, tc || 0.05); }
   function begin() {
-    newBus(); step = 0; nextT = ac.currentTime + 0.05;
+    newBus(); step = 0; pieceStep = 0; nextT = ac.currentTime + 0.05;
     tick(); musicTimer = setInterval(tick, 25);
   }
   function startMusic() { // Spielmusik (auch nach Pause/Weiterlaufen; Stück bleibt das des Viertels)
@@ -604,8 +691,8 @@ const sfx = (() => {
   }
   function menuMusic() { // leises Abendviertel, nur Bass + Arpeggio
     if (!ac) return;
-    mCombo = mDanger = mPower = false; lp.frequency.setTargetAtTime(12000, ac.currentTime, 0.035);
-    pending = -1; cur = 0;
+    mCombo = mDanger = mPower = mBoss = false; lp.frequency.setTargetAtTime(12000, ac.currentTime, 0.035);
+    pending = -1; cur = 0; pieceStep = step;
     if (!menuMode) { menuMode = true; setLevel(0.15); }
     if (!musicTimer) begin();
   }
@@ -623,9 +710,10 @@ const sfx = (() => {
     setMusicVol(v) { v = Number(v); volMusic = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; store.set('vol_music', volMusic); setLevel(0.03); },
     setFxVol(v) { v = Number(v); volFx = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; store.set('vol_fx', volFx); if (fxGain) fxGain.gain.setTargetAtTime(volFx, ac.currentTime, 0.03); },
     // Viertel-Stück wählen; Wechsel am nächsten Taktanfang (now = sofort, z. B. beim Laufstart)
-    setZone(i, now) { const k = ((i % PIECES.length) + PIECES.length) % PIECES.length; if (now || !musicTimer) { cur = k; pending = -1; } else if (k !== cur) pending = k; else pending = -1; },
-    setMood(combo, danger, power) {
-      mCombo = !!combo; mPower = !!power;
+    setZone(i, now) { const k = Math.max(0, Math.min(PIECES.length - 1, Math.floor(Number(i) || 0))); // Welt-Index 0–12, darüber bleibt es beim Schwarzen Loch
+      if (now || !musicTimer) { cur = k; pending = -1; pieceStep = step; } else if (k !== cur) pending = k; else pending = -1; },
+    setMood(combo, danger, power, boss) {
+      mCombo = !!combo; mPower = !!power; mBoss = !!boss;
       if (!!danger !== mDanger) { mDanger = !!danger; if (lp) lp.frequency.setTargetAtTime(mDanger ? 700 : 12000, ac.currentTime, 0.035); }
     },
     coin(n = 0) { const k = 1 + Math.min(n, 24) * 0.02; tone(988 * k, 0.06, 'triangle', 0.2, null, 0, null, 0.004); tone(1319 * k, 0.11, 'square', 0.05, null, 0.045, null, 0.004); },
@@ -643,7 +731,7 @@ const sfx = (() => {
     crate() { noise(0.12, 0.16); tone(220, 0.12, 'triangle', 0.18, 140); },
     unlock() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.15, 'triangle', 0.25, null, i * 0.09)); },
     // Jingles
-    zone() { const k = pending >= 0 ? pending : cur; jingle(PIECES[k].jingle, PIECES[k].bass[0] * 8, 0.09, 0.13, 'triangle', 0.22); },
+    zone() { const k = pending >= 0 ? pending : cur; jingle(PIECES[k].jingle, PIECES[k].root * 8, 0.09, 0.13, 'triangle', 0.22); },
     record() { jingle([0, 4, 7, 12, 16], 523.25, 0.11, 0.12, 'triangle', 0.24); },
     over() { jingle([7, 3, 0], 392, 0.18, 0.2, 'triangle', 0.22, 0.6); },
   };
@@ -1083,7 +1171,7 @@ function update(dt) {
   g.flash = Math.max(0, g.flash - dt);
   g.stumble = Math.max(0, g.stumble - dt);
   g.comboT = Math.max(0, g.comboT - dt); if (g.comboT <= 0) g.combo = 0;
-  { const mk = (g.combo >= 10 ? 1 : 0) | (g.stumble > 0 ? 2 : 0) | (g.power > 0 ? 4 : 0); if (mk !== g.moodK) { g.moodK = mk; sfx.setMood(mk & 1, mk & 2, mk & 4); } } // Musik-Stimmung nur bei Wechsel
+  { const mk = (g.combo >= 10 ? 1 : 0) | (g.stumble > 0 ? 2 : 0) | (g.power > 0 ? 4 : 0) | (g.boss && g.boss.phase !== 'out' ? 8 : 0); if (mk !== g.moodK) { g.moodK = mk; sfx.setMood(mk & 1, mk & 2, mk & 4, mk & 8); } } // Musik-Stimmung nur bei Wechsel
   p.jumpBuf = Math.max(0, p.jumpBuf - dt); p.coyote = Math.max(0, p.coyote - dt);
   const hadJet = g.pu.jet > 0;
   for (const k in g.pu) g.pu[k] = Math.max(0, g.pu[k] - dt);
