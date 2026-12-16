@@ -558,9 +558,12 @@ function startPattern(prevFree) {
   }
   g.pat = P;
 }
+// Langzeit-Steigerung ohne höheres Tempo: ab 2000 m (Höchsttempo) wächst die Dichte bis 5000 m, dann bleibt sie
+const rowDiff = dist => Math.min(1, Math.max(0, (dist - 2000) / 3000));
 function spawnRow(z) {
   const g = game;
   g.rows++;
+  const df = g.diff = rowDiff(g.dist + z);
   const prevFree = g.lastFree || [0, 1, 2];
   const react = Math.max(18, g.speed * 0.8);
   // Viertelwechsel → Verschnaufstrecke vormerken (startet, sobald kein Muster läuft)
@@ -587,20 +590,20 @@ function spawnRow(z) {
       coinLane = -1; arc = st === 1; onlyLane = P.F;
     }
     P.step++;
-    if (P.step >= PAT_LEN[P.id]) { if (P.id !== 'breath') g.patIn = 10 + Math.floor(Math.random() * 5); g.pat = null; }
+    if (P.step >= PAT_LEN[P.id]) { if (P.id !== 'breath') g.patIn = Math.round(10 - 4 * df) + Math.floor(Math.random() * (5 - 2 * df)); g.pat = null; } // später: Muster häufiger (10–14 → 6–8 Reihen)
   } else {
     const easy = g.rows < 5;
     types = [];
     for (let i = 0; i < 3; i++) {
       const r = Math.random();
       let t = 'none';
-      if (r < 0.22) t = 'barrier'; else if (r < 0.37) t = 'bar'; else if (r < 0.58) t = 'bus';
+      if (r < 0.22 + 0.05 * df) t = 'barrier'; else if (r < 0.37 + 0.09 * df) t = 'bar'; else if (r < 0.58 + 0.12 * df) t = 'bus'; // freie Spur je Würfel: 42 % → 30 %
       types.push(t);
     }
     if (easy) { const keep = Math.floor(Math.random() * 3); for (let i = 0; i < 3; i++) if (i !== keep) types[i] = 'none'; }
     // Mindestens eine Spur ohne Bus
     if (types.every(t => t === 'bus')) types[Math.floor(Math.random() * 3)] = 'none';
-    if (types.filter(t => t === 'bus').length === 2 && Math.random() < 0.5) types[types.indexOf('bus')] = 'none';
+    if (types.filter(t => t === 'bus').length === 2 && Math.random() < 0.5 - 0.25 * df) types[types.indexOf('bus')] = 'none'; // später mehr Doppel-Busse
     // Kistenstapel: ab Reihe 10 wird eine Barriere mit 25 % zur Kiste (höchstens eine je Reihe)
     if (g.rows >= 10) { const bl = types.indexOf('barrier'); if (bl >= 0 && Math.random() < 0.25) types[bl] = 'crate'; }
   }
