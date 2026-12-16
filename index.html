@@ -2833,8 +2833,8 @@ for (let z = -10; z < SPAWN_Z + 40; z += 0) z = addBuildingPair(z, menuView.blds
 
 // Wahrzeichen (Daten in game.marks, Modell aus makeLandmark; ohne Modell eine leere Gruppe)
 const NO_MARKS = [];
-const makeMark = o => makeLandmark(o.world, o.k) || new THREE.Group();
-function placeMark(o, m) { m.position.set(o.x, 0, -o.z); }
+const makeMark = o => makeLandmark(o.world, o.k, o.side) || new THREE.Group();
+function placeMark(o, m, t) { m.position.set(o.x, 0, -o.z); if (m.userData.tick) m.userData.tick(t, o); }
 function syncList(list, make, place, t) {
   for (const o of list) {
     if (o.gone) continue;
@@ -2884,6 +2884,7 @@ function render(dt) {
 
   // Laufende Strecke
   const dist = v.dist || 0;
+  lmPrewarm(dist); lmSky(dist, t);
   applyTheme(dist); // Weltname, Musik und Statistik beim Weltwechsel: siehe update (game.world)
   farBeams.forEach((m, i) => { m.rotation.z = Math.sin(t * 0.25 + i * 2.1) * 0.45; });
   gravelTex.offset.y = (dist / 4) % 1;
