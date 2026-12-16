@@ -227,6 +227,15 @@
   .pips { display:flex; gap:4px; margin-top:var(--s2); }
   .pips i { width:22px; height:6px; border-radius:3px; background:rgba(255,255,255,.14); }
   .pips i.on { background:var(--gold); }
+  .pips i.next { background:rgba(255,200,61,.4); }
+  .dcard { margin-bottom:var(--s2); }
+  .dhead { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+  .dhead small { color:var(--muted); font-size:var(--fs-xs); font-weight:800; letter-spacing:.06em; text-transform:uppercase; }
+  .dstreak { min-height:26px; font-size:var(--fs-xs); color:var(--gold); }
+  .dcard .mrow { box-shadow:inset 0 0 0 1px rgba(255,200,61,.35); background:rgba(255,200,61,.08); }
+  .dcard.done .mrow small:last-of-type { color:var(--gold); }
+  .tile { position:relative; }
+  .tile.dot::after { content:''; position:absolute; top:8px; right:8px; width:8px; height:8px; border-radius:50%; background:var(--gold); }
   /* Statistik: Kennzahlen-Raster und Balkenlisten im Stil der Missionen */
   .sgrid { display:grid; grid-template-columns:1fr 1fr; gap:var(--s2); margin-bottom:var(--s3); }
   .scell { padding:10px var(--s3); border-radius:var(--r-md); background:rgba(255,255,255,.06); min-width:0; }
@@ -3029,7 +3038,9 @@ function buildCards() {
   $('chipImg').src = portraits[h.id] || '';
   $('chipName').textContent = h.name;
   refreshMissions();
-  $('missionsInfo').textContent = `Punkte ×${scoreMult()}`;
+  dailyRoll();
+  $('missionsInfo').textContent = `×${scoreMult()} · Serie ${daily.streak}`;
+  $('missionsBtn').classList.toggle('dot', !!daily.type && !daily.done);
   $('upgradesInfo').textContent = `Stufe ${UPGRADES.reduce((a, u) => a + upgLvl(u.id), 0)}/${UPGRADES.length * 5}`;
   $('statsInfo').textContent = stats.runs === 1 ? '1 Lauf' : `${stats.runs.toLocaleString('de-DE')} Läufe`;
 }
@@ -3082,6 +3093,7 @@ function overGoal(g, prevBestDist) {
   let pick = null, ratio = -1;
   if (prevBestDist > d) { pick = 'best'; ratio = d / prevBestDist; }
   for (const m of missions) if (!m.done && m.progress / m.target > ratio) { pick = m; ratio = m.progress / m.target; }
+  if (daily.type && !daily.done && daily.progress / daily.target > ratio) { pick = 'daily'; ratio = daily.progress / daily.target; }
   $('overGoal').classList.toggle('hidden', !pick);
   if (!pick) return null;
   $('goalBar').style.width = '0%';
@@ -3089,6 +3101,10 @@ function overGoal(g, prevBestDist) {
     $('goalText').textContent = `Noch ${fmtNum(prevBestDist - d)} m bis zu deiner Bestleistung`;
     $('goalRw').innerHTML = '';
     $('goalSub').textContent = `${fmtNum(d)} / ${fmtNum(prevBestDist)} m`;
+  } else if (pick === 'daily') {
+    $('goalText').textContent = 'Tagesaufgabe: ' + dailyText();
+    $('goalRw').innerHTML = `${coinHtml}+${dailyReward()}`;
+    $('goalSub').textContent = `${fmtNum(daily.progress)} / ${fmtNum(daily.target)} · Serie ${daily.streak}`;
   } else {
     $('goalText').textContent = missionText(pick);
     $('goalRw').innerHTML = `${coinHtml}+${pick.reward}`;
@@ -3096,7 +3112,7 @@ function overGoal(g, prevBestDist) {
   }
   const w = Math.round(100 * Math.min(1, ratio)) + '%';
   requestAnimationFrame(() => requestAnimationFrame(() => { $('goalBar').style.width = w; }));
-  return pick === 'best' ? null : pick;
+  return typeof pick === 'string' ? null : pick;
 }
 let panelKind = '';
 function renderPanel() {
@@ -3106,7 +3122,8 @@ function renderPanel() {
     $('panelTitle').textContent = 'Missionen';
     const left = 2 - (mdone % 2);
     $('panelSub').textContent = `Punkte-Multiplikator ×${scoreMult()} · ${mdone} geschafft` + (scoreMult() < 10 ? ` · noch ${left} bis ×${scoreMult() + 1}` : '');
-    $('panelBody').innerHTML = missions.map(m => `<div class="mrow${m.done ? ' done' : ''}"><div><b>${missionText(m)}</b>
+    dailyRoll();
+    $('panelBody').innerHTML = dailyCard() + '<div class="slabel">Missionen</div>' + missions.map(m => `<div class="mrow${m.done ? ' done' : ''}"><div><b>${missionText(m)}</b>
       <div class="bar"><i style="width:${Math.round(100 * m.progress / m.target)}%"></i></div>
       <small>${m.done ? 'Geschafft' : `${m.progress.toLocaleString('de-DE')} / ${m.target.toLocaleString('de-DE')}`}</small></div>
       <div class="rw">${coinHtml}+${m.reward}</div></div>`).join('');
@@ -3120,6 +3137,17 @@ function renderPanel() {
         ${l >= 5 ? '<div class="rw">MAX</div>' : `<button class="btn small" data-upg="${u.id}" ${bank >= cost ? '' : 'disabled'}>${coinHtml} ${cost}</button>`}</div>`;
     }).join('');
   }
+}
+// Tagesaufgabe: ganz oben im Missions-Panel, mit Serie (Belohnung steigt bis Tag 7)
+function dailyCard() {
+  if (!daily.type) return '';
+  const pct = Math.round(100 * daily.progress / daily.target), day = Math.min(7, daily.streak + (daily.done ? 0 : 1));
+  return `<div class="dcard${daily.done ? ' done' : ''}"><div class="dhead"><small>Tagesaufgabe</small><span class="pill dstreak">Serie ${daily.streak} ${daily.streak === 1 ? 'Tag' : 'Tage'}</span></div>
+    <div class="mrow"><div><b>${dailyText()}</b>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <small>${daily.done ? 'Geschafft – morgen gibt es eine neue Aufgabe' : `${fmtNum(daily.progress)} / ${fmtNum(daily.target)} · neu ab Mitternacht`}</small>
+      <div class="pips">${[1, 2, 3, 4, 5, 6, 7].map(i => `<i class="${i <= daily.streak ? 'on' : i === day && !daily.done ? 'next' : ''}"></i>`).join('')}</div></div>
+      <div class="rw">${daily.done ? '<svg class="ic sm"><use href="#i-check"/></svg>' : coinHtml + '+' + dailyReward()}</div></div></div>`;
 }
 function openPanel(kind) { panelKind = kind; renderPanel(); state = 'panel'; showScreen('panel'); }
 $('missionsBtn').onclick = () => openPanel('missions');
