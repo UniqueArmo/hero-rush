@@ -381,7 +381,77 @@ function mEvent(type, val) {
       toast(`MISSION GESCHAFFT  +${m.reward}`, '#ffd84a'); sfx.unlock();
     }
   }
+  dailyEvent(type, val);
 }
+// ---------- Tagesaufgabe mit Serie (lokales Datum, Key herorush_daily) ----------
+// Eine etwas schwerere Aufgabe je Kalendertag, Auswahl mit dem Datum als Startwert. Serie: +1 je geschafftem Tag,
+// jeder verpasste Tag zieht nur 1 ab („pausiert" statt „verloren"). Belohnung 300 + 50 je Serientag, ab Tag 7 fest 600.
+const DAILY_POOL = [
+  { type: 'dist', target: 2500, text: n => `Laufe ${n} m in einem Lauf`, hero: true },
+  { type: 'coins', target: 600, text: n => `Sammle heute ${n} Münzen`, hero: true },
+  { type: 'roofs', target: 10, text: n => `Lauf heute ${n}-mal über ein Busdach` },
+  { type: 'rolls', target: 40, text: n => `Mache heute ${n} Vorwärtsrollen` },
+  { type: 'jumps', target: 80, text: n => `Springe heute ${n}-mal` },
+  { type: 'combo', target: 50, text: n => `Erreiche eine Münz-Kombo von ${n}` },
+  { type: 'clean', target: 1500, text: n => `Laufe ${n} m ohne zu stolpern`, hero: true },
+  { type: 'near', target: 12, text: n => `Weiche heute ${n}-mal haarscharf aus` },
+  { type: 'crates', target: 8, text: n => `Rolle heute durch ${n} Kistenstapel` },
+  { type: 'held', target: 2, text: n => `Sammle heute ${n}-mal H-E-L-D` },
+  { type: 'powers', target: 6, text: n => `Nutze heute ${n}-mal deine Superkraft`, hero: true },
+];
+const dayKey = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const dayNum = k => { const [y, m, d] = k.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 864e5); };
+const isDay = k => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isFinite(dayNum(k));
+let daily = store.get('daily', null);
+{ // Speicherstand prüfen: alles Ungültige verwerfen, eine gültige Serie behalten
+  const d = daily && typeof daily === 'object' && !Array.isArray(daily) ? daily : {};
+  const ok = isDay(d.date) && DAILY_POOL.some(q => q.type === d.type) && (d.hero == null || HEROES.some(h => h.id === d.hero));
+  daily = ok ? { date: d.date, type: d.type, target: DAILY_POOL.find(q => q.type === d.type).target, hero: d.hero || null, progress: Math.min(cleanNumD(d.progress), DAILY_POOL.find(q => q.type === d.type).target), done: d.done === true, streak: cleanNumD(d.streak), last: isDay(d.last) ? d.last : null }
+    : { date: null, type: null, target: 0, hero: null, progress: 0, done: false, streak: cleanNumD(d.streak), last: isDay(d.last) ? d.last : null };
+}
+function cleanNumD(v) { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0; }
+const dailyReward = () => 300 + 50 * (Math.min(7, daily.streak + 1) - 1); // Belohnung für den heute fälligen Serientag
+const dailyText = () => daily.type ? DAILY_POOL.find(q => q.type === daily.type).text(daily.target) + (daily.hero ? ' mit ' + HEROES.find(h => h.id === daily.hero).name : '') : '';
+function dailyRnd(n) { // Zufallsfolge mit dem Datum als Startwert (mulberry32)
+  let seed = Math.imul(Math.round(n * 2), 2654435761) >>> 0;
+  return () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+const dailyBase = n => Math.floor(dailyRnd(n)() * DAILY_POOL.length);
+function dailyPick(n) { // rein vom Datum abhängig; nie dieselbe Aufgabe wie am Vortag
+  const i = dailyBase(n), j = dailyBase(n - 1);
+  return i !== j ? i : (i + 1 + Math.floor(dailyRnd(n + 0.25)() * (DAILY_POOL.length - 1))) % DAILY_POOL.length;
+}
+function dailyRoll() { // neuen Tag erkennen; im Lauf NICHT aufrufen (Mitternacht zählt für die Aufgabe des Laufstarts)
+  const today = dayKey();
+  if (daily.date === today) return daily;
+  if (daily.date && dayNum(today) > dayNum(daily.date)) { // verpasste Tage: je Tag −1
+    const missed = (daily.done ? 0 : 1) + Math.max(0, dayNum(today) - dayNum(daily.date) - 1);
+    daily.streak = Math.max(0, daily.streak - missed);
+  }
+  const q = DAILY_POOL[dailyPick(dayNum(today))];
+  const rnd = dailyRnd(dayNum(today) + 0.5);
+  const hr = rnd(), hp = rnd();
+  const heroPick = q.hero && owned.length > 1 && hr < 0.4 ? owned[Math.floor(hp * owned.length)] : null;
+  Object.assign(daily, { date: today, type: q.type, target: q.target, hero: heroPick, progress: 0, done: false });
+  store.set('daily', daily);
+  return daily;
+}
+function dailyEvent(type, val) {
+  if (!daily.type || daily.done || daily.type !== type) return;
+  if (daily.hero && !(game && game.hero && game.hero.id === daily.hero)) return;
+  const add = MISSION_POOL.find(q => q.type === type).add;
+  const np = Math.min(daily.target, Math.floor(add ? daily.progress + val : Math.max(daily.progress, val)));
+  if (np === daily.progress) return;
+  daily.progress = np;
+  if (np >= daily.target) {
+    const r = dailyReward();
+    daily.done = true; daily.streak++; daily.last = daily.date;
+    bank += r; store.set('bank', bank);
+    toast(`TAGESAUFGABE GESCHAFFT  +${r}`, '#ffd84a'); sfx.unlock();
+    store.set('daily', daily);
+  } // Fortschritt ohne Abschluss wird in bankRun gespeichert (kein Schreiben je Münze)
+}
+dailyRoll();
 // ---------- Statistik ----------
 const STAT_NUM = ['runs', 'totalDist', 'bestDist', 'bestCombo', 'bestClean', 'coinsTotal', 'near'];
 let stats = store.get('stats', {});
@@ -512,6 +582,7 @@ let game;
 function laneX(l) { return (l - 1) * LANE_W; }
 
 function newGame() {
+  dailyRoll(); // neuer Kalendertag → neue Tagesaufgabe (während des Laufs bleibt sie fest)
   const hero = HEROES.find(h => h.id === selected);
   game = {
     hero, t: 0, dist: 0, speed: 20, coins: 0, energy: 0,
@@ -986,7 +1057,7 @@ function bankRun() { // Münzen und Rekord genau einmal gutschreiben
   g.banked = true;
   const score = currentScore();
   bank += g.coins - (g.bankedCoins || 0); g.bankedCoins = g.coins; store.set('bank', bank);
-  store.set('missions', missions);
+  store.set('missions', missions); store.set('daily', daily);
   bookStats(g);
   const isBest = score > best; if (isBest) { best = score; store.set('best', best); }
   return isBest;
