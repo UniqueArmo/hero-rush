@@ -81,7 +81,8 @@
   .menurow { display:flex; gap:var(--s3); width:100%; }
   .tile { flex:1; min-width:0; min-height:60px; background:var(--surface); border:0; border-radius:var(--r-md); box-shadow:inset 0 0 0 1px var(--line); padding:var(--s2) var(--s3); display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:2px; text-align:left; }
   .tile b { font-size:var(--fs-md); font-weight:800; }
-  .tile small { font-size:var(--fs-xs); color:var(--muted); font-weight:600; }
+  .tile small { max-width:100%; font-size:var(--fs-xs); color:var(--muted); font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile b { max-width:100%; overflow:hidden; text-overflow:ellipsis; }
   .setlist { display:flex; gap:var(--s2); justify-content:center; flex-wrap:wrap; }
 
   /* ---------- HUD im Lauf ---------- */
@@ -160,6 +161,23 @@
   .pips { display:flex; gap:4px; margin-top:var(--s2); }
   .pips i { width:22px; height:6px; border-radius:3px; background:rgba(255,255,255,.14); }
   .pips i.on { background:var(--gold); }
+  /* Statistik: Kennzahlen-Raster und Balkenlisten im Stil der Missionen */
+  .sgrid { display:grid; grid-template-columns:1fr 1fr; gap:var(--s2); margin-bottom:var(--s3); }
+  .scell { padding:10px var(--s3); border-radius:var(--r-md); background:rgba(255,255,255,.06); min-width:0; }
+  .scell b { display:block; font-size:var(--fs-lg); font-weight:900; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .scell small { display:block; color:var(--muted); font-size:var(--fs-xs); font-weight:700; margin-top:2px; }
+  .slabel { margin:var(--s3) 0 var(--s2); color:var(--muted); font-size:var(--fs-xs); font-weight:800; letter-spacing:.06em; text-transform:uppercase; }
+  .srow { display:flex; align-items:center; gap:var(--s3); padding:var(--s2) var(--s3); border-radius:var(--r-sm); background:rgba(255,255,255,.06); margin-bottom:6px; font-size:var(--fs-sm); font-weight:700; }
+  .srow > span { width:92px; flex:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .srow .bar { flex:1; margin:0; }
+  .srow .bar i { background:var(--c, var(--gold)); }
+  .srow em { font-style:normal; width:30px; text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .sfav { display:flex; align-items:center; gap:var(--s3); padding:var(--s2) var(--s3); border-radius:var(--r-md); background:rgba(255,255,255,.06); box-shadow:inset 4px 0 0 var(--c); margin-bottom:var(--s2); }
+  .sfav img { width:52px; height:44px; object-fit:contain; flex:none; }
+  .sfav div { flex:1; min-width:0; }
+  .sfav b { display:block; font-size:var(--fs-lg); font-weight:900; color:var(--c); }
+  .sfav small { color:var(--muted); font-size:var(--fs-xs); font-weight:700; }
+  .sempty { padding:var(--s5) var(--s3); text-align:center; color:var(--muted); font-size:var(--fs-md); font-weight:700; }
 
   /* ---------- Showroom-Overlay ---------- */
   #show { background:linear-gradient(180deg, rgba(9,11,36,.4) 0%, rgba(9,11,36,0) 18%, rgba(9,11,36,0) 52%, rgba(9,11,36,.94) 76%); justify-content:space-between; align-items:stretch; }
@@ -175,7 +193,7 @@
   #showAct { min-width:min(260px, 100%); }
   #showHint { min-height:18px; }
 
-  @media (max-width:350px) { .sheet { padding:var(--s3); } .sheethead h3 { font-size:20px; } .sheethead .pill { padding:0 var(--s2); } }
+  @media (max-width:350px) { .menurow { gap:var(--s2); } .tile { padding:var(--s2); } .tile b { font-size:var(--fs-sm); } .sheet { padding:var(--s3); } .sheethead h3 { font-size:20px; } .sheethead .pill { padding:0 var(--s2); } }
   @media (orientation:landscape) and (max-height:500px) {
     .screen { justify-content:flex-start; gap:var(--s2); }
     .logo { flex-direction:row; font-size:34px; margin-top:0; }
@@ -238,6 +256,7 @@
     <div class="menurow">
       <button class="tile" id="missionsBtn"><b>Missionen</b><small id="missionsInfo"></small></button>
       <button class="tile" id="upgradesBtn"><b>Upgrades</b><small id="upgradesInfo"></small></button>
+      <button class="tile" id="statsBtn"><b>Statistik</b><small id="statsInfo"></small></button>
     </div>
     <button class="btn big wide" id="playBtn">Los geht's</button>
     <div class="help">Wischen: Spur wechseln, springen, rollen. Doppeltipp: Superkraft.</div>
@@ -2875,13 +2894,44 @@ function buildCards() {
   $('chipName').textContent = h.name;
   refreshMissions();
   $('missionsInfo').textContent = `Punkte ×${scoreMult()}`;
-  $('upgradesInfo').textContent = `Stufe ${UPGRADES.reduce((a, u) => a + upgLvl(u.id), 0)} / ${UPGRADES.length * 5}`;
+  $('upgradesInfo').textContent = `Stufe ${UPGRADES.reduce((a, u) => a + upgLvl(u.id), 0)}/${UPGRADES.length * 5}`;
+  $('statsInfo').textContent = stats.runs === 1 ? '1 Lauf' : `${stats.runs.toLocaleString('de-DE')} Läufe`;
+}
+// Lesbare Namen der Crash-Ursachen (Schlüssel wie in die(…, cause))
+const CAUSE_NAME = { bus: 'Bus', barrier: 'Barriere', bar: 'Balken', ramp: 'Rampe', stumble: 'Gestolpert', other: 'Sonstiges' };
+const fmtNum = n => Math.floor(n).toLocaleString('de-DE');
+const fmtDist = m => m >= 10000 ? (m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' km' : fmtNum(m) + ' m';
+function topOf(o) { let k = null; for (const j in o) if (o[j] > 0 && (k === null || o[j] > o[k])) k = j; return k; }
+function statBars(o, nameOf, colOf) {
+  const keys = Object.keys(o).filter(k => o[k] > 0).sort((a, b) => o[b] - o[a]);
+  const max = keys.length ? o[keys[0]] : 1;
+  return keys.map(k => `<div class="srow"${colOf ? ` style="--c:${colOf(k)}"` : ''}><span>${nameOf(k)}</span><div class="bar"><i style="width:${Math.max(4, Math.round(100 * o[k] / max))}%"></i></div><em>${fmtNum(o[k])}</em></div>`).join('');
+}
+function renderStats() {
+  $('panelTitle').textContent = 'Statistik';
+  $('panelSub').textContent = 'Alle Läufe seit Beginn, mit allen Helden.';
+  if (!stats.runs) { $('panelBody').innerHTML = '<div class="sempty">Noch keine Läufe. Starte deinen ersten Lauf!</div>'; return; }
+  const cell = (v, l) => `<div class="scell"><b>${v}</b><small>${l}</small></div>`;
+  const fav = HEROES.find(h => h.id === topOf(stats.byHero));
+  const cause = topOf(stats.causes);
+  const heroName = id => (HEROES.find(h => h.id === id) || { name: id }).name;
+  const heroCol = id => (HEROES.find(h => h.id === id) || { color: '#ffc83d' }).color;
+  $('panelBody').innerHTML = '<div class="sgrid">'
+    + cell(fmtNum(stats.runs), 'Läufe') + cell(fmtDist(stats.totalDist), 'Gesamtstrecke')
+    + cell(fmtDist(stats.bestDist), 'Beste Strecke') + cell(fmtDist(stats.bestClean), 'Ohne Stolpern')
+    + cell('×' + fmtNum(stats.bestCombo), 'Beste Kombo') + cell(fmtNum(stats.near), 'Haarscharf')
+    + `<div class="scell"><b style="display:flex;align-items:center;gap:6px">${coinHtml}${fmtNum(stats.coinsTotal)}</b><small>Münzen gesamt</small></div>`
+    + cell(cause ? CAUSE_NAME[cause] || cause : '–', 'Häufigster Crash') + '</div>'
+    + (fav ? `<div class="slabel">Lieblingsheld</div><div class="sfav" style="--c:${fav.color}"><img src="${portraits[fav.id] || ''}" alt=""><div><b>${fav.name}</b><small>${fmtNum(stats.byHero[fav.id])} von ${fmtNum(stats.runs)} Läufen</small></div></div>` : '')
+    + `<div class="slabel">Läufe je Held</div>` + statBars(stats.byHero, heroName, heroCol)
+    + (cause ? `<div class="slabel">Crash-Ursachen</div>` + statBars(stats.causes, k => CAUSE_NAME[k] || k, () => '#ff7a6b') : '');
 }
 const coinHtml = '<span class="coin"></span>';
 let panelKind = '';
 function renderPanel() {
   $('panelCoins').textContent = bank.toLocaleString('de-DE');
-  if (panelKind === 'missions') {
+  if (panelKind === 'stats') renderStats();
+  else if (panelKind === 'missions') {
     $('panelTitle').textContent = 'Missionen';
     const left = 2 - (mdone % 2);
     $('panelSub').textContent = `Punkte-Multiplikator ×${scoreMult()} · ${mdone} geschafft` + (scoreMult() < 10 ? ` · noch ${left} bis ×${scoreMult() + 1}` : '');
@@ -2903,6 +2953,7 @@ function renderPanel() {
 function openPanel(kind) { panelKind = kind; renderPanel(); state = 'panel'; showScreen('panel'); }
 $('missionsBtn').onclick = () => openPanel('missions');
 $('upgradesBtn').onclick = () => openPanel('upgrades');
+$('statsBtn').onclick = () => openPanel('stats');
 $('panelClose').onclick = () => { state = 'menu'; buildCards(); showScreen('menu'); };
 $('panelBody').addEventListener('click', e => {
   const b = e.target.closest('[data-upg]');
