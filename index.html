@@ -1410,33 +1410,6 @@ function drawPuIcon(c, kind, x, y, s, col) {
 }
 
 
-function drawVillain() {
-  const g = game;
-  if (g.boss) return; // während der Krake-Begegnung schwebt er in 3D vor dem Helden
-  const k = g.dead ? 0 : g.villain; // 0 = ganz nah
-  if (k > 0.97) return;
-  const size = Math.min(W, H) * 0.55;
-  const cx = W / 2 + Math.sin(g.t * 2) * 20;
-  const top = H - size * 0.55 * (1 - k) - 10;
-  // Tentakel
-  ctx.strokeStyle = '#3d1f55'; ctx.lineCap = 'round';
-  for (let i = 0; i < 4; i++) {
-    const side = i < 2 ? -1 : 1, n = i % 2;
-    ctx.lineWidth = size * 0.07;
-    ctx.beginPath(); ctx.moveTo(cx + side * size * 0.3, top + size * 0.3);
-    ctx.quadraticCurveTo(cx + side * size * (0.7 + n * 0.2), top - size * (0.1 + n * 0.25) + Math.sin(g.t * 5 + i) * 20,
-      cx + side * size * (0.45 + n * 0.3), top - size * (0.25 + n * 0.1));
-    ctx.stroke();
-    ctx.fillStyle = '#ff3355'; ctx.beginPath(); ctx.arc(cx + side * size * (0.45 + n * 0.3), top - size * (0.25 + n * 0.1), size * 0.04, 0, 7); ctx.fill();
-  }
-  // Kopf-Kuppel
-  ctx.fillStyle = '#4b2a6b';
-  ctx.beginPath(); ctx.ellipse(cx, top + size * 0.35, size * 0.42, size * 0.38, 0, Math.PI, 0); ctx.lineTo(cx + size * 0.42, H + 50); ctx.lineTo(cx - size * 0.42, H + 50); ctx.fill();
-  ctx.fillStyle = 'rgba(180,240,255,.25)';
-  ctx.beginPath(); ctx.ellipse(cx, top + size * 0.2, size * 0.3, size * 0.22, 0, Math.PI, 0); ctx.fill();
-  ctx.fillStyle = '#ff3355';
-  ctx.beginPath(); ctx.arc(cx - size * 0.13, top + size * 0.3, size * 0.05, 0, 7); ctx.arc(cx + size * 0.13, top + size * 0.3, size * 0.05, 0, 7); ctx.fill();
-}
 
 
 // ---------- 3D-Grafik (Three.js) ----------
@@ -2284,20 +2257,15 @@ function makeItem(it) {
   }
   return g;
 }
-// Platzhalter Krake-Begegnung: Warnflächen (ruhig, Deckkraft steigt gleichmäßig) und einfacher Krake – Modell/Feinschliff Grafik-Agenten
+// Krake-Begegnung: Warnflächen (ruhig, Deckkraft steigt gleichmäßig); das 3D-Modell steht unter „Dr. Krake (3D-Schurke)“
 const bossFx = new THREE.Group(); bossFx.visible = false; scene.add(bossFx);
 const M_WARN = new THREE.MeshBasicMaterial({ color: '#ff3355', transparent: true, opacity: 0, depthWrite: false });
 const warnLane = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 3.0).rotateX(-Math.PI / 2), M_WARN); m.position.y = 0.05; bossFx.add(m); return m; });
 const warnSweep = new THREE.Mesh(new THREE.PlaneGeometry(TRACK_HALF * 2, 1.2).rotateX(-Math.PI / 2), M_WARN); warnSweep.position.y = 0.05; bossFx.add(warnSweep);
-const krakePH = new THREE.Group(); bossFx.add(krakePH);
-krakePH.add(mesh(new THREE.SphereGeometry(1, 18, 12), mat('#4b2a6b', { r: 0.5 }), 0, 0, 0, 1.2, 1.0, 1.2, false));
-const krakeArm = mesh(new THREE.CylinderGeometry(0.16, 0.08, 1, 10).translate(0, -0.5, 0), mat('#3d1f55', { r: 0.6 }), 0, -0.6, 0, 1, 1.2, 1, false); krakePH.add(krakeArm);
 function placeBoss(v) {
   const B = v && v.boss;
   bossFx.visible = !!B;
   if (!B) return;
-  krakePH.position.set(B.x, B.y + Math.sin((v.t || 0) * Math.PI * 2 / 3) * 0.15, -16);
-  krakeArm.scale.y = 1.2 + B.k * 2.5;
   const A = B.atk, on = A && A.t <= A.warn + A.win;
   M_WARN.opacity = on ? 0.55 * Math.min(1, A.t / A.warn) : 0;
   warnSweep.visible = !!on && A.kind === 'sweep';
@@ -2533,6 +2501,110 @@ const partMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 0.14, 0.14)
 partMesh.frustumCulled = false; partMesh.count = 0; scene.add(partMesh);
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 
+// ---------- Dr. Krake (3D-Schurke) ----------
+// Schwebende Roboter-Kapsel mit Glaskuppel, darin der Krakenkopf; 6 Greifarme als SkinnedMesh (je ein Zeichenaufruf, weich biegsam).
+// Steuerung in render: Verfolger (game.villain), Zupacken (game.dead), Bosskampf (game.boss: x, y, k, atk.kind/lanes) – siehe „Dr. Krake“ in render.
+const KR_SEG = 6, KR_LEN = 1.9, KR_SL = KR_LEN / KR_SEG;
+const krake = (() => {
+  // Greifarm: gedrehtes Profil von der runden Spitze nach oben, Gewichte auf eine Knochenkette verteilt
+  const pts = [];
+  for (let i = 4; i >= 1; i--) { const a = i / 4 * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(0.0005, Math.cos(a) * 0.05), -KR_LEN - Math.sin(a) * 0.05)); }
+  for (let i = 0; i <= 24; i++) { const f = 1 - i / 24; pts.push(new THREE.Vector2(0.16 * (1 - f) + 0.05 * f + 0.012 * Math.sin(f * Math.PI), -f * KR_LEN)); }
+  const geo = new THREE.LatheGeometry(pts, 12), pos = geo.attributes.position, n = pos.count;
+  const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+  for (let v = 0; v < n; v++) { const s = Math.min(KR_SEG - 1e-4, Math.max(0, -pos.getY(v) / KR_SL)), i = Math.floor(s), w = s - i; si[v * 4] = i; si[v * 4 + 1] = i + 1; sw[v * 4] = 1 - w; sw[v * 4 + 1] = w; }
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+  const armDraw = (em) => (c, w, h) => {      // v: unten = Spitze; Ringe wie Rüstungsglieder, Saugnäpfe auf der Innenseite
+    c.fillStyle = em ? '#000' : '#5b2f7c'; c.fillRect(0, 0, w, h);
+    for (let i = 1; i < 14; i++) { const y = h * i / 14; if (!em) { c.fillStyle = '#3a1a52'; c.fillRect(0, y - 2, w, 4); c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(0, y + 2, w, 2); } }
+    for (let i = 1; i < 13; i++) { const y = h * (i + 0.5) / 14; c.fillStyle = em ? '#8a1028' : '#d4a0c8'; c.beginPath(); c.ellipse(w * 0.5, y, w * 0.07, h * 0.012 + (13 - i) * 0.25, 0, 0, 7); c.fill(); }
+    const g = c.createLinearGradient(0, h, 0, h * 0.88); g.addColorStop(0, em ? '#ff2a4a' : '#ff5a70'); g.addColorStop(1, em ? 'rgba(255,42,74,0)' : 'rgba(255,90,112,0)'); c.fillStyle = g; c.fillRect(0, h * 0.88, w, h * 0.12);
+  };
+  const armMat = new THREE.MeshStandardMaterial({ map: canvasTex(64, 512, armDraw(false)), emissiveMap: canvasTex(64, 512, armDraw(true)), emissive: '#ffffff', metalness: 0.6, roughness: 0.38, envMap: heroEnv, envMapIntensity: 0.9 });
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); root.visible = false;
+  // Kapsel
+  const podPts = [[0.0005, -0.56], [0.3, -0.53], [0.56, -0.42], [0.76, -0.22], [0.86, -0.02], [0.84, 0.08], [0.74, 0.15], [0.64, 0.18], [0.6, 0.2]].map(p => new THREE.Vector2(p[0], p[1]));
+  const podTex = canvasTex(256, 128, (c, w, h) => {
+    c.fillStyle = '#4b2a6b'; c.fillRect(0, 0, w, h);
+    c.strokeStyle = '#2c1640'; c.lineWidth = 2; for (let i = 0; i < 12; i++) { c.beginPath(); c.moveTo(i * w / 12, h * 0.45); c.lineTo(i * w / 12, h); c.stroke(); }
+    c.fillStyle = '#2c1640'; c.fillRect(0, h * 0.3, w, 5);
+    c.fillStyle = '#ffd1e0'; for (let i = 0; i < 16; i++) { c.beginPath(); c.arc((i + 0.5) * w / 16, h * 0.22, 3.2, 0, 7); c.fill(); }
+  });
+  const podEm = canvasTex(256, 128, (c, w, h) => { c.fillStyle = '#000'; c.fillRect(0, 0, w, h); c.fillStyle = '#ff3355'; for (let i = 0; i < 16; i++) { c.beginPath(); c.arc((i + 0.5) * w / 16, h * 0.22, 3.2, 0, 7); c.fill(); } });
+  const pod = new THREE.Mesh(new THREE.LatheGeometry(podPts, 32), new THREE.MeshStandardMaterial({ map: podTex, emissiveMap: podEm, emissive: '#ffffff', metalness: 0.75, roughness: 0.3, envMap: heroEnv, envMapIntensity: 1.1 }));
+  body.add(pod);
+  body.add(mesh(new THREE.TorusGeometry(0.85, 0.035, 8, 48).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#2a1838', metalness: 0.9, roughness: 0.25, envMap: heroEnv }), 0, 0.03, 0, 1, 1, 1, false));
+  // Krakenkopf mit gemaltem Gesicht (lon 0 = vorn = -z)
+  const faceTex = canvasTex(512, 256, (c, w, h) => {
+    const P = (lon, lat) => [w * (0.75 + lon / 360), h * (0.5 - lat / 180)], s = w / 360;
+    const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#b45ac8'); g.addColorStop(0.6, '#8a3aa0'); g.addColorStop(1, '#5a2270'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+    c.fillStyle = 'rgba(255,255,255,.10)'; for (let i = 0; i < 40; i++) { c.beginPath(); c.arc(Math.random() * w, Math.random() * h * 0.55, 3 + Math.random() * 7, 0, 7); c.fill(); }
+    for (const sd of [-1, 1]) {
+      const [x, y] = P(sd * 24, -8);
+      c.fillStyle = '#3a1048'; c.beginPath(); c.ellipse(x, y, 17 * s, 13 * s, 0, 0, 7); c.fill();
+      c.fillStyle = '#ffe14d'; c.beginPath(); c.ellipse(x, y, 13.5 * s, 10 * s, 0, 0, 7); c.fill();
+      c.fillStyle = '#c0102e'; c.beginPath(); c.ellipse(x, y + 1 * s, 3.2 * s, 8 * s, 0, 0, 7); c.fill();
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(x - 5 * s, y - 4 * s, 2.4 * s, 0, 7); c.fill();
+      c.fillStyle = '#4a1060'; c.beginPath();                                          // böse schräge Brauen
+      const a = P(sd * 42, 6), b = P(sd * 6, -1), m = P(sd * 24, 9);
+      c.moveTo(a[0], a[1]); c.quadraticCurveTo(m[0], m[1], b[0], b[1]); c.lineTo(b[0], b[1] - 5 * s); c.quadraticCurveTo(m[0], m[1] - 7 * s, a[0], a[1] - 4 * s); c.fill();
+    }
+    c.strokeStyle = '#4a1060'; c.lineWidth = 2.5 * s; c.beginPath(); const m0 = P(-14, -30), m1 = P(14, -30), mm = P(0, -24); c.moveTo(m0[0], m0[1]); c.quadraticCurveTo(mm[0], mm[1], m1[0], m1[1]); c.stroke();
+  });
+  const faceEm = canvasTex(512, 256, (c, w, h) => {
+    const s = w / 360; c.fillStyle = '#000'; c.fillRect(0, 0, w, h);
+    for (const sd of [-1, 1]) { const x = w * (0.75 + sd * 24 / 360), y = h * (0.5 + 8 / 180); c.fillStyle = '#6a5a10'; c.beginPath(); c.ellipse(x, y, 13.5 * s, 10 * s, 0, 0, 7); c.fill(); c.fillStyle = '#ff2040'; c.beginPath(); c.ellipse(x, y + s, 3.2 * s, 8 * s, 0, 0, 7); c.fill(); }
+  });
+  const head = mesh(new THREE.SphereGeometry(0.42, 28, 18), new THREE.MeshStandardMaterial({ map: faceTex, emissiveMap: faceEm, emissive: '#ffffff', roughness: 0.45, metalness: 0.05, envMap: heroEnv, envMapIntensity: 0.4 }), 0, 0.5, 0, 1, 1.12, 1, false);
+  body.add(head);
+  const mono = mesh(new THREE.TorusGeometry(0.105, 0.016, 6, 24), new THREE.MeshStandardMaterial({ color: '#e8c35a', metalness: 0.9, roughness: 0.25, envMap: heroEnv }), -0.17, 0.43, -0.37, 1, 1, 1, false);
+  mono.rotation.y = 0.45; body.add(mono);                                               // Monokel
+  const dome = mesh(new THREE.SphereGeometry(0.66, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#cfefff', transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.1, envMap: heroEnv, envMapIntensity: 1.6, depthWrite: false }), 0, 0.16, 0, 1, 1.05, 1, false);
+  dome.renderOrder = 2; body.add(dome);
+  // Greifarme
+  const arms = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i + 0.5) / 6 * Math.PI * 2, hold = new THREE.Group();
+    hold.position.set(Math.sin(a) * 0.46, -0.32, Math.cos(a) * 0.46); hold.rotation.order = 'YXZ'; hold.rotation.y = a;
+    const bones = []; let prev = null;
+    for (let j = 0; j <= KR_SEG; j++) { const b = new THREE.Bone(); if (prev) { b.position.y = -KR_SL; prev.add(b); } bones.push(b); prev = b; }
+    const m = new THREE.SkinnedMesh(geo, armMat); m.add(bones[0]); m.updateMatrixWorld(true); m.bind(new THREE.Skeleton(bones)); m.frustumCulled = false;
+    hold.add(m); body.add(hold); arms.push({ hold, bones, a, ph: i * 1.7 });
+  }
+  return { root, body, arms, pod, dome, vis: 0, side: 1, grab: 0, att: { lanes: [], kind: 'slam', k: 0, s: 0, after: 0 }, init: false, boss: false };
+})();
+scene.add(krake.root);
+const _kq = new THREE.Quaternion(), _kv = new THREE.Vector3(), _kd = new THREE.Vector3(), _kDown = new THREE.Vector3(0, -1, 0);
+function poseKrake(t, grab) {
+  const K = krake, at = K.att, sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+  // Angriffsarme: die vordersten (zur Kamera) – je Zielspur einer; beim Fegen einer, der quer über die Strecke streicht
+  const n = at.s > 0.001 ? (at.kind === 'sweep' ? 1 : at.lanes.length) : 0;
+  const front = [1, 0, 2, 5, 3, 4];   // Reihenfolge nach Nähe zur Kamera (Krake schaut zur Kamera)
+  K.arms.forEach((A, i) => {
+    const B = A.bones, idle = 1 - grab;
+    A.hold.rotation.set(0, A.a, 0, 'YXZ'); A.hold.scale.set(1, 1, 1);
+    B[0].rotation.x = -0.6 * idle - 0.15 * grab; B[0].rotation.z = 0.06 * Math.sin(t * 0.9 + A.ph);
+    for (let j = 1; j <= KR_SEG; j++) {
+      B[j].rotation.x = idle * (0.16 + 0.2 * Math.sin(t * 1.25 + A.ph + j * 0.65)) + grab * (0.44 + 0.04 * Math.sin(t * 2 + j));
+      B[j].rotation.z = 0.07 * Math.sin(t * 0.8 + A.ph * 1.3 + j * 0.5) * idle;
+    }
+    const slot = front.indexOf(i);
+    if (slot >= n) return;
+    const k = at.k * at.s, wind = sm(k / 0.75), strike = sm((k - 0.78) / 0.22);   // ausholen während der Warnung, zuschlagen zum Einschlag
+    for (let j = 1; j <= KR_SEG; j++) B[j].rotation.x = B[j].rotation.x * (1 - wind) + (-0.34 * wind) * (1 - strike);
+    B[0].rotation.x = B[0].rotation.x * (1 - wind) + (-1.15 * wind) * (1 - strike);
+    if (strike > 0) {
+      if (at.kind === 'sweep') _kv.set(-TRACK_HALF + 2 * TRACK_HALF * sm((k - 0.78) / 0.22 * 0.9 + at.after * 0.1), 0.35, 0.3);
+      else _kv.set(laneX(at.lanes[slot]), 0.12, 0);
+      K.body.worldToLocal(_kv); _kd.copy(_kv).sub(A.hold.position);
+      const L = _kd.length(); _kd.normalize();
+      _kq.setFromUnitVectors(_kDown, _kd); A.hold.quaternion.slerp(_kq, strike);
+      A.hold.scale.set(1, 1 + (L / (KR_LEN + 0.05) - 1) * strike, 1);
+    }
+  });
+  K.body.rotation.z = 0.04 * Math.sin(t * 0.7);
+}
+
 // Menü-Ansicht (ohne laufendes Spiel)
 const menuView = { blds: [], obs: [], items: [], parts: [], rings: [], dist: 0, t: 0, p: { x: 0, y: 0, slide: 0, onGround: true }, hero: HEROES[0], power: 0, shield: 0, pu: {}, menu: true };
 for (let z = -10; z < SPAWN_Z + 40; z += 0) z = addBuildingPair(z, menuView.blds);
@@ -2620,11 +2692,11 @@ function render(dt) {
     if (heroModel) scene.remove(heroModel.root);
     heroModel = heroCache.run[v.hero.id] || (heroCache.run[v.hero.id] = buildHero(v.hero)); scene.add(heroModel.root);
   }
-  heroModel.root.visible = !(game && game.dead);
+  heroModel.root.visible = !(game && game.dead && game.cause !== 'stumble');
   heroModel.root.position.set(p.x, p.y, 0);
   heroModel.root.rotation.y = game ? (laneX(p.lane ?? 1) - p.x) * -0.08 : 0.0;
   const swinging = game && game.power > 0 && game.hero.power === 'swing';
-  poseHero(heroModel, t, { idle: !game, air: game && !p.onGround, slide: game && p.slide > 0 && p.onGround, roll: game ? 1 - p.slide / SLIDE_TIME : 0, swing: swinging });
+  poseHero(heroModel, t, { idle: !game || game.dead, air: game && !p.onGround, slide: game && p.slide > 0 && p.onGround, roll: game ? 1 - p.slide / SLIDE_TIME : 0, swing: swinging });
 
   // Effekte am Helden
   shieldMesh.visible = !!(game && game.shield > 0 && !game.dead);
@@ -2651,6 +2723,35 @@ function render(dt) {
     a.setXYZ(1, p.x + s * (1.6 + Math.sin(t * 3 + i) * 0.5), p.y + 14, -9);
     a.needsUpdate = true;
   });
+
+  // Dr. Krake: taucht beim Stolpern seitlich hinter dem Helden auf, packt beim Erwischen zu, im Bosskampf (A6) frei platziert
+  {
+    const K = krake, boss = game && !game.dead && game.boss, dead = game && game.dead;
+    if (K.boss && !boss && !dead) K.vis = 0;   // nach dem Abzug (oben außer Sicht) nicht quer durchs Bild zurückfliegen
+    K.boss = !!boss;
+    const want = !game ? 0 : boss || dead ? 1 : Math.min(1, Math.max(0, (0.97 - game.villain) / 0.72));
+    const sp = Math.min(1, dt * 2.2);
+    K.vis += (want - K.vis) * sp;
+    K.root.visible = K.vis > 0.01;
+    if (K.root.visible) {
+      const T = _v;
+      if (game.p.lane === 0) K.side = 1; else if (game.p.lane === 2) K.side = -1;
+      const bob = Math.sin(t * 1.6) * 0.08;
+      let yaw;
+      if (boss) { T.set(boss.x, boss.y + Math.sin(t * Math.PI * 2 / 3) * 0.15, -16); yaw = Math.PI; }
+      else if (dead) { T.set(p.x, p.y + 2.85, -0.7); yaw = Math.PI; }   // knapp vor dem Helden: er bleibt sichtbar, die Arme schließen sich um ihn
+      else { T.set(p.x + K.side * 2.1, 1.75 + bob - (1 - K.vis) * 3.4, 1.7); yaw = Math.PI - K.side * 0.6; }
+      if (!K.init || boss) { K.root.position.copy(T); K.init = true; } else K.root.position.lerp(T, dead ? Math.min(1, dt * 5) : sp);
+      K.root.rotation.y += (yaw - K.root.rotation.y) * sp;
+      K.grab += ((dead && game.deadT > 0.15 ? 1 : 0) - K.grab) * Math.min(1, dt * 4);
+      const sc = boss ? 2.1 : 1; K.root.scale.setScalar(K.root.scale.x + (sc - K.root.scale.x) * sp);   // im Kampf größer: er ist weit vorn
+      const A = boss && boss.atk, at = K.att;
+      if (A) { at.kind = A.kind; at.lanes = A.lanes; at.k = boss.k; at.after = Math.min(1, Math.max(0, (A.t - A.warn) / A.win)); at.s = 1; }
+      else at.s = Math.max(0, at.s - dt * 3);   // nach dem Einschlag ruhig zurückziehen
+      K.root.updateMatrixWorld();
+      poseKrake(t, K.grab);
+    } else { K.init = false; K.grab = 0; }
+  }
 
   // Staub beim Laufen
   if (game && state === 'play' && !game.dead && p.onGround && p.slide <= 0 && Math.random() < 0.12) {
@@ -2702,7 +2803,6 @@ function render(dt) {
       ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.stroke();
     }
   }
-  drawVillain();
   if (g.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${Math.min(1, g.flash * 1.5)})`; ctx.fillRect(0, 0, W, H); }
   if (dashing) {
     const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
