@@ -496,64 +496,153 @@ const gfxLevel = () => gfxMode === 'auto' ? gfxAuto : Number(gfxMode);
 
 // ---------- Sound (synthetisch erzeugt, keine Dateien nötig) ----------
 const sfx = (() => {
-  let ac = null, master = null, musicGain = null, musicTimer = null, step = 0;
+  // Signalweg: Musik-Töne -> bus (je Start neu) -> lp (Tiefpass, Stimmung "Gefahr") -> musicGain -> master
+  //            Effekte -> fxGain -> master. master = 0,5 bzw. 0 bei Stummschaltung.
+  let ac = null, master = null, musicGain = null, fxGain = null, lp = null, bus = null, noiseBuf = null;
+  let musicTimer = null, step = 0, nextT = 0, cur = 0, pending = -1, menuMode = false;
+  let mCombo = false, mDanger = false, mPower = false;
   let muted = store.get('muted', false) === true;
+  const vol01 = (k) => { const v = Number(store.get(k, 1)); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; };
+  let volMusic = vol01('vol_music'), volFx = vol01('vol_fx');
+  const STEP = 0.13, AHEAD = 0.2, MUSIC_BASE = 0.2;
+  const musicLevel = () => MUSIC_BASE * volMusic * (menuMode ? 0.5 : 1);
   function init() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
     try {
       ac = new (window.AudioContext || window.webkitAudioContext)();
       master = ac.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ac.destination);
-      musicGain = ac.createGain(); musicGain.gain.value = 0.2; musicGain.connect(master);
+      musicGain = ac.createGain(); musicGain.gain.value = musicLevel(); musicGain.connect(master);
+      lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 12000; lp.Q.value = 0.7; lp.connect(musicGain);
+      fxGain = ac.createGain(); fxGain.gain.value = volFx; fxGain.connect(master);
+      const len = Math.floor(ac.sampleRate * 0.8); noiseBuf = ac.createBuffer(1, len, ac.sampleRate); // Rauschen einmal erzeugen, dann wiederverwenden
+      const nd = noiseBuf.getChannelData(0); for (let i = 0; i < len; i++) nd[i] = Math.random() * 2 - 1;
     } catch (e) { ac = null; }
   }
-  function tone(freq, dur, type, vol, slideTo, when, dest) {
-    if (!ac) return;
-    const t = ac.currentTime + (when || 0);
+  // Ein Ton zur absoluten Zeit t (ac.currentTime-Skala). Kein Oszillator, wenn stumm oder Ziel-Lautstärke 0.
+  // atk: optionaler weicher Einsatz in s (gegen Knacken); Musik nutzt ihn nicht.
+  function toneAt(t, freq, dur, type, vol, slideTo, dest, atk) {
+    if (!ac || muted) return;
+    const d = dest || fxGain;
+    if (d === fxGain ? volFx <= 0 : volMusic <= 0) return;
     const o = ac.createOscillator(), g = ac.createGain();
     o.type = type || 'square'; o.frequency.setValueAtTime(freq, t);
     if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
-    g.gain.setValueAtTime(vol || 0.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o.connect(g); g.connect(dest || master); o.start(t); o.stop(t + dur + 0.03);
+    if (atk) { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol || 0.2, t + atk); }
+    else g.gain.setValueAtTime(vol || 0.2, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(d); o.start(t); o.stop(t + dur + 0.03);
   }
-  function noise(dur, vol) {
+  function tone(freq, dur, type, vol, slideTo, when, dest, atk) {
     if (!ac) return;
-    const len = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-    const src = ac.createBufferSource(), g = ac.createGain();
-    src.buffer = buf; g.gain.value = vol || 0.2; src.connect(g); g.connect(master); src.start();
+    toneAt(ac.currentTime + (when || 0), freq, dur, type, vol, slideTo, dest, atk);
   }
-  // Kleiner Musik-Loop: Bass, Arpeggio, Kick
-  const bass = [55, 55, 65.41, 49];
-  const arp = [0, 7, 12, 7, 0, 7, 15, 12];
-  function startMusic() {
-    if (!ac || musicTimer) return;
-    musicTimer = setInterval(() => {
-      const b = bass[Math.floor(step / 16) % 4];
-      if (step % 2 === 0) tone(b * 2, 0.2, 'triangle', 0.55, null, 0, musicGain);
-      tone(b * 4 * Math.pow(2, arp[step % 8] / 12), 0.09, 'square', 0.1, null, 0, musicGain);
-      if (step % 4 === 0) tone(130, 0.1, 'sine', 0.7, 45, 0, musicGain);
-      if (step % 4 === 2) tone(4000, 0.03, 'square', 0.04, null, 0, musicGain);
-      step++;
-    }, 130);
+  function noise(dur, vol) { // fallendes Rauschen wie bisher, aus dem gemeinsamen Puffer
+    if (!ac || muted || volFx <= 0 || !noiseBuf) return;
+    const t = ac.currentTime, src = ac.createBufferSource(), g = ac.createGain();
+    src.buffer = noiseBuf;
+    g.gain.setValueAtTime(vol || 0.2, t); g.gain.linearRampToValueAtTime(0, t + dur);
+    src.connect(g); g.connect(fxGain); src.start(t, Math.random() * 0.2); src.stop(t + dur + 0.02);
   }
-  function stopMusic() { clearInterval(musicTimer); musicTimer = null; }
+
+  // ----- Musik: drei Stücke (Index = Viertel % 3, wie THEMES), je 16 Schritte x 4 Takte -----
+  const semi = (r, s) => r * Math.pow(2, s / 12);
+  const PIECES = [
+    { // Abendviertel – das bisherige Stück
+      bass: [55, 55, 65.41, 49], arp: [0, 7, 12, 7, 0, 7, 15, 12], arpType: 'square', arpVol: 0.1,
+      kick: s => s % 4 === 0, hat: s => s % 4 === 2, hatVol: 0.04, jingle: [0, 3, 7, 12],
+    },
+    { // Neonviertel – Moll, Sägezahn, Hi-Hat auf jedem ungeraden Schritt
+      bass: [0, 0, -4, -2].map(s => semi(61.74, s)), arp: [0, 12, 7, 12, 3, 12, 7, 15], arpType: 'sawtooth', arpVol: 0.07,
+      kick: s => s % 4 === 0, hat: s => s % 2 === 1, hatVol: 0.03, jingle: [0, 3, 7, 12],
+    },
+    { // Morgenviertel – Dur, Dreieck, Kick nur auf 0 und 8
+      bass: [0, 5, 7, 5].map(s => semi(65.41, s)), arp: [0, 4, 7, 12, 7, 4, 0, 4], arpType: 'triangle', arpVol: 0.16,
+      kick: s => s % 8 === 0, hat: s => s % 4 === 2, hatVol: 0.03, jingle: [0, 4, 7, 12],
+    },
+  ];
+  // Plant genau einen Schritt zur Zeit t. Höchstens 5 Oszillatoren je Schritt.
+  function playStep(t) {
+    const s16 = step % 16;
+    if (s16 === 0 && pending >= 0) { cur = pending; pending = -1; } // Stückwechsel nur am Taktanfang
+    const P = PIECES[cur], b = P.bass[Math.floor(step / 16) % 4], dest = bus;
+    if (step % 2 === 0) toneAt(t, b * 2, 0.2, 'triangle', 0.55, null, dest);                 // Bass
+    const a = b * 4 * Math.pow(2, P.arp[step % 8] / 12);
+    toneAt(t, a, 0.09, P.arpType, P.arpVol, null, dest);                                     // Arpeggio
+    if (menuMode) return;                                                                     // Menü: nur Bass + Arpeggio
+    if (mPower ? s16 % 2 === 0 : P.kick(s16)) toneAt(t, 130, 0.1, 'sine', 0.7, 45, dest);    // Kick
+    if (P.hat(s16) && !(mPower && s16 % 2 === 0)) toneAt(t, 4000, 0.03, 'square', P.hatVol, null, dest); // Hi-Hat
+    if (mCombo && step % 2 === 1) toneAt(t, a * 2, 0.12, 'sine', 0.05, null, dest);         // Kombo-Stimme
+  }
+  // Vorausplaner: alle Schritte der nächsten 0,2 s fest auf die Audio-Uhr legen
+  function tick() {
+    if (!ac) return;
+    const now = ac.currentTime;
+    if (nextT < now - 0.3) { nextT = now + 0.05; step = 0; } // App war weg: neu aufsetzen statt nachholen
+    while (nextT < now + AHEAD) { playStep(nextT); nextT += STEP; step++; }
+  }
+  function newBus() {
+    bus = ac.createGain(); bus.gain.value = 1; bus.connect(lp);
+  }
+  function setLevel(tc) { if (musicGain) musicGain.gain.setTargetAtTime(musicLevel(), ac.currentTime, tc || 0.05); }
+  function begin() {
+    newBus(); step = 0; nextT = ac.currentTime + 0.05;
+    tick(); musicTimer = setInterval(tick, 25);
+  }
+  function startMusic() { // Spielmusik (auch nach Pause/Weiterlaufen; Stück bleibt das des Viertels)
+    if (!ac) return;
+    if (menuMode) { menuMode = false; setLevel(0.15); }
+    if (musicTimer) return; // läuft schon (z. B. Menü -> Lauf): ohne Pause weiter
+    begin();
+  }
+  function stopMusic() {
+    if (!musicTimer) return;
+    clearInterval(musicTimer); musicTimer = null;
+    if (bus) { const old = bus; old.gain.setTargetAtTime(0, ac.currentTime, 0.01); setTimeout(() => old.disconnect(), 400); bus = null; } // vorgeplante Noten abschneiden
+  }
+  function menuMusic() { // leises Abendviertel, nur Bass + Arpeggio
+    if (!ac) return;
+    mCombo = mDanger = mPower = false; lp.frequency.setTargetAtTime(12000, ac.currentTime, 0.035);
+    pending = -1; cur = 0;
+    if (!menuMode) { menuMode = true; setLevel(0.15); }
+    if (!musicTimer) begin();
+  }
+  function jingle(notes, root, gap, dur, type, vol, delay) {
+    if (!ac) return;
+    const t0 = ac.currentTime + (delay || 0) + 0.01;
+    notes.forEach((n, i) => toneAt(t0 + i * gap, semi(root, n), i === notes.length - 1 ? dur * 2 : dur, type, vol));
+  }
   return {
-    init, startMusic, stopMusic,
+    init, startMusic, stopMusic, menuMusic,
     get muted() { return muted; },
+    get musicVol() { return volMusic; },
+    get fxVol() { return volFx; },
     toggle() { muted = !muted; store.set('muted', muted); if (master) master.gain.value = muted ? 0 : 0.5; return muted; },
-    coin(n = 0) { const k = 1 + Math.min(n, 24) * 0.02; tone(988 * k, 0.05, 'square', 0.12); tone(1319 * k, 0.09, 'square', 0.12, null, 0.045); },
-    jump() { tone(280, 0.16, 'square', 0.12, 650); },
-    slide() { noise(0.16, 0.12); },
+    setMusicVol(v) { v = Number(v); volMusic = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; store.set('vol_music', volMusic); setLevel(0.03); },
+    setFxVol(v) { v = Number(v); volFx = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; store.set('vol_fx', volFx); if (fxGain) fxGain.gain.setTargetAtTime(volFx, ac.currentTime, 0.03); },
+    // Viertel-Stück wählen; Wechsel am nächsten Taktanfang (now = sofort, z. B. beim Laufstart)
+    setZone(i, now) { const k = ((i % PIECES.length) + PIECES.length) % PIECES.length; if (now || !musicTimer) { cur = k; pending = -1; } else if (k !== cur) pending = k; else pending = -1; },
+    setMood(combo, danger, power) {
+      mCombo = !!combo; mPower = !!power;
+      if (!!danger !== mDanger) { mDanger = !!danger; if (lp) lp.frequency.setTargetAtTime(mDanger ? 700 : 12000, ac.currentTime, 0.035); }
+    },
+    coin(n = 0) { const k = 1 + Math.min(n, 24) * 0.02; tone(988 * k, 0.06, 'triangle', 0.2, null, 0, null, 0.004); tone(1319 * k, 0.11, 'square', 0.05, null, 0.045, null, 0.004); },
+    jump() { tone(280, 0.16, 'square', 0.1, 650, 0, null, 0.004); tone(140, 0.18, 'triangle', 0.22, 330, 0, null, 0.006); },
+    slide() { noise(0.16, 0.12); tone(210, 0.16, 'triangle', 0.16, 90, 0, null, 0.006); },
     orb() { tone(520, 0.25, 'sine', 0.3, 1040); },
+    near() { tone(1175, 0.09, 'sine', 0.2, 1568, 0, null, 0.004); tone(1568, 0.16, 'triangle', 0.14, null, 0.07, null, 0.004); }, // Haarscharf: kurzes helles Doppel-Pling
     power() { tone(180, 0.5, 'sawtooth', 0.18, 900); tone(360, 0.5, 'square', 0.08, 1500, 0.05); },
     pickup() { [660, 880, 1175].forEach((f, i) => tone(f, 0.12, 'triangle', 0.25, null, i * 0.07)); },
-    bump() { tone(160, 0.22, 'square', 0.22, 70); },
+    bump() { tone(160, 0.22, 'square', 0.17, 70, 0, null, 0.003); tone(90, 0.26, 'sine', 0.4, 42, 0, null, 0.004); },
     crash() { noise(0.5, 0.35); tone(180, 0.6, 'sawtooth', 0.22, 40); },
     letter(n = 1) { tone(660 * Math.pow(2, (n - 1) * 4 / 12), 0.18, 'triangle', 0.22, null); tone(990 * Math.pow(2, (n - 1) * 4 / 12), 0.22, 'sine', 0.14, null, 0.06); },
     warn() { tone(110, 0.45, 'sine', 0.3, 82); },
     slam() { noise(0.18, 0.22); tone(90, 0.3, 'sine', 0.4, 45); },
     crate() { noise(0.12, 0.16); tone(220, 0.12, 'triangle', 0.18, 140); },
     unlock() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.15, 'triangle', 0.25, null, i * 0.09)); },
+    // Jingles
+    zone() { const k = pending >= 0 ? pending : cur; jingle(PIECES[k].jingle, PIECES[k].bass[0] * 8, 0.09, 0.13, 'triangle', 0.22); },
+    record() { jingle([0, 4, 7, 12, 16], 523.25, 0.11, 0.12, 'triangle', 0.24); },
+    over() { jingle([7, 3, 0], 392, 0.18, 0.2, 'triangle', 0.22, 0.6); },
   };
 })();
 
@@ -927,6 +1016,7 @@ function update(dt) {
   g.flash = Math.max(0, g.flash - dt);
   g.stumble = Math.max(0, g.stumble - dt);
   g.comboT = Math.max(0, g.comboT - dt); if (g.comboT <= 0) g.combo = 0;
+  { const mk = (g.combo >= 10 ? 1 : 0) | (g.stumble > 0 ? 2 : 0) | (g.power > 0 ? 4 : 0); if (mk !== g.moodK) { g.moodK = mk; sfx.setMood(mk & 1, mk & 2, mk & 4); } } // Musik-Stimmung nur bei Wechsel
   p.jumpBuf = Math.max(0, p.jumpBuf - dt); p.coyote = Math.max(0, p.coyote - dt);
   const hadJet = g.pu.jet > 0;
   for (const k in g.pu) g.pu[k] = Math.max(0, g.pu[k] - dt);
@@ -1143,7 +1233,7 @@ function nearBonus() {
   g.bonus += 25; g.near++;
   if (g.power <= 0) g.energy = Math.min(100, g.energy + 4 * upgMul('energy'));
   mEvent('near', 1);
-  if (g.nearToastT <= 0) { g.nearToastT = 4; sfx.orb(); toast('HAARSCHARF  +25', '#7fe6ff'); }
+  if (g.nearToastT <= 0) { g.nearToastT = 4; sfx.near(); toast('HAARSCHARF  +25', '#7fe6ff'); }
 }
 function smash(o) { o.gone = true; burst(laneX(o.lane), 1.2, 1.5, '#ffffff', 16); }
 function burst(x, y, z, col, n) {
@@ -1172,7 +1262,7 @@ function die(msg, cause) {
   g.dare = null; // Topf verfällt
   if (g.boss || g.bossQ) { g.boss = null; g.bossQ = false; g.bossAt = g.dist + 900; } // Begegnung endet; revive startet sie nicht neu
   g.dead = true; g.flash = 0.4; g.shake = 0.7;
-  sfx.crash(); sfx.stopMusic();
+  sfx.crash(); sfx.stopMusic(); sfx.over();
   burst(g.p.x, 1, 0.5, g.hero.color, 24);
   const score = currentScore();
   const isBest = bankRun();
@@ -1982,7 +2072,7 @@ function render(dt) {
   const dist = v.dist || 0;
   const zone = applyTheme(dist);
   if (!game) lastZone = 0;
-  else if (zone !== lastZone) { if (zone > lastZone && !game.dead) { toast(THEMES[zone % THEMES.length].name.toUpperCase(), '#ffffff'); sfx.pickup(); } lastZone = zone; }
+  else if (zone !== lastZone) { if (zone > lastZone && !game.dead) { toast(THEMES[zone % THEMES.length].name.toUpperCase(), '#ffffff'); sfx.setZone(zone); sfx.zone(); } lastZone = zone; }
   farBeams.forEach((m, i) => { m.rotation.z = Math.sin(t * 0.25 + i * 2.1) * 0.45; });
   gravelTex.offset.y = (dist / 4) % 1;
   tileTex.offset.y = (dist / 2.6) % 1;
@@ -2357,7 +2447,7 @@ $('showAct').onclick = () => {
 }
 
 let runDoneBefore = [];
-function startGame() { refreshMissions(); runDoneBefore = missions.filter(m => m.done); sfx.init(); sfx.stopMusic(); sfx.startMusic(); newGame(); state = 'play'; showScreen(null); updateHUD(); }
+function startGame() { refreshMissions(); runDoneBefore = missions.filter(m => m.done); sfx.init(); sfx.setZone(0, true); sfx.startMusic(); newGame(); state = 'play'; showScreen(null); updateHUD(); }
 // Nach "Weiter" läuft erst ein Countdown 3 – 2 – 1; solange bleibt der Zustand 'pause' (keine Eingaben ans Spiel)
 let resumeTimer = null;
 function stopCountdown() { clearTimeout(resumeTimer); resumeTimer = null; $('count').classList.add('hidden'); }
@@ -2384,9 +2474,9 @@ document.querySelectorAll('.muteRow').forEach(b => b.addEventListener('click', $
 updateMuteBtn();
 $('playBtn').onclick = startGame;
 $('againBtn').onclick = startGame;
-$('overMenuBtn').onclick = () => { sfx.stopMusic(); state = 'menu'; game = null; buildCards(); showScreen('menu'); };
-$('heroesBtn').onclick = () => { sfx.stopMusic(); game = null; buildCards(); openShow(); };
-$('quitBtn').onclick = () => { stopCountdown(); sfx.stopMusic(); bankRun(); state = 'menu'; game = null; buildCards(); showScreen('menu'); };
+$('overMenuBtn').onclick = () => { sfx.menuMusic(); state = 'menu'; game = null; buildCards(); showScreen('menu'); };
+$('heroesBtn').onclick = () => { sfx.menuMusic(); game = null; buildCards(); openShow(); };
+$('quitBtn').onclick = () => { stopCountdown(); sfx.stopMusic(); sfx.menuMusic(); bankRun(); state = 'menu'; game = null; buildCards(); showScreen('menu'); };
 $('resumeBtn').onclick = togglePause;
 $('pauseBtn').onclick = togglePause;
 $('powerBtn').addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); activatePower(); }, { passive: false });
@@ -2422,6 +2512,9 @@ makePortraits();
 buildCards();
 showScreen('menu');
 requestAnimationFrame(loop);
+// Menü-Musik: WebAudio braucht eine Berührung; startet bei der ersten, läuft in Menü/Showroom/Upgrades weiter
+const menuSound = () => { sfx.init(); if (state === 'menu' || state === 'show' || state === 'panel') sfx.menuMusic(); };
+window.addEventListener('pointerup', menuSound); window.addEventListener('touchend', menuSound);
 
 // Offline-Fähigkeit (nur wenn über https gehostet)
 try {
