@@ -190,6 +190,7 @@
   .stat small { color:var(--muted); font-size:var(--fs-xs); font-weight:700; }
   .mdone { width:100%; display:flex; align-items:center; gap:var(--s2); padding:var(--s2) var(--s3); border-radius:var(--r-sm); background:rgba(255,200,61,.14); color:var(--gold); font-size:var(--fs-sm); font-weight:700; }
   .mdone span { flex:1; min-width:0; color:var(--text); }
+  .mdone .abadge { width:18px; height:18px; }
   .mdone b { display:flex; align-items:center; gap:4px; white-space:nowrap; }
   .over-missions { width:100%; display:flex; flex-direction:column; gap:6px; }
   .over-missions:empty { display:none; }
@@ -252,6 +253,17 @@
   .sfav div { flex:1; min-width:0; }
   .sfav b { display:block; font-size:var(--fs-lg); font-weight:900; color:var(--c); }
   .sfav small { color:var(--muted); font-size:var(--fs-xs); font-weight:700; }
+  .ptabs { margin-bottom:var(--s3); }
+  .ptabs button[aria-selected=true] { background:#e9ecff; color:#141838; }
+  .abadge { width:34px; height:34px; flex:none; border-radius:50%; background:rgba(255,255,255,.1); box-shadow:inset 0 0 0 2px rgba(255,255,255,.14); display:flex; align-items:center; justify-content:center; gap:3px; }
+  .abadge.t1, .abadge.t2, .abadge.t3 { position:relative; }
+  .abadge.t1::after, .abadge.t2::after, .abadge.t3::after { content:''; position:absolute; inset:7px; border-radius:50%; box-shadow:inset 0 0 0 2px rgba(13,16,48,.28); }
+  .mrow.ach .rw { min-width:80px; justify-content:flex-end; }
+  .abadge.t1 { background:radial-gradient(circle at 35% 30%, #f0c08f, #c98a4a 60%, #8d5a2b); box-shadow:none; }
+  .abadge.t2 { background:radial-gradient(circle at 35% 30%, #fff, #c9d3e0 60%, #8e9bb0); box-shadow:none; }
+  .abadge.t3 { background:radial-gradient(circle at 35% 30%, #fff3b0, #ffd84a 60%, #c99a0b); box-shadow:none; }
+  .rank { align-self:flex-start; margin:var(--s3) 0 0 .2em; min-height:32px; padding:0 var(--s3) 0 6px; border:0; border-radius:var(--r-pill); background:rgba(8,10,34,.55); color:var(--text); font-size:var(--fs-sm); font-weight:800; display:inline-flex; align-items:center; gap:6px; }
+  .rank .rbadge { width:11px; height:11px; margin:0 4px 0 6px; border-radius:3px; transform:rotate(45deg); background:linear-gradient(135deg, #ffe58a, #ff8a1f); }
   .sempty { padding:var(--s5) var(--s3); text-align:center; color:var(--muted); font-size:var(--fs-md); font-weight:700; }
 
   /* ---------- Showroom-Overlay ---------- */
@@ -268,7 +280,7 @@
   #showAct { min-width:min(260px, 100%); }
   #showHint { min-height:18px; }
 
-  @media (max-width:350px) { .menurow { gap:var(--s2); } .tile { padding:var(--s2); } .tile b { font-size:var(--fs-sm); } .sheet { padding:var(--s3); } .sheethead h3 { font-size:20px; } .sheethead .pill { padding:0 var(--s2); } }
+  @media (max-width:350px) { .mrow.ach .rw { min-width:0; } .mrow.ach { gap:var(--s2); } .menurow { gap:var(--s2); } .tile { padding:var(--s2); } .tile b { font-size:var(--fs-sm); } .sheet { padding:var(--s3); } .sheethead h3 { font-size:20px; } .sheethead .pill { padding:0 var(--s2); } }
   @media (orientation:landscape) and (max-height:500px) {
     .screen { justify-content:flex-start; gap:var(--s2); }
     .logo { flex-direction:row; font-size:34px; margin-top:0; }
@@ -335,13 +347,14 @@
     <div class="pill"><small>Rekord</small><span id="bestScore">0</span></div>
   </div>
   <div class="logo" role="img" aria-label="Hero Rush"><span>HERO</span><span>RUSH</span><i></i></div>
+  <button class="rank" id="rankLine"></button>
   <div class="menu-space"></div>
   <div class="col menu-stack">
     <button class="herochip" id="heroChip"><img id="chipImg" alt=""><span class="hc-txt"><small>Dein Held</small><b id="chipName"></b></span><em>Wechseln<svg class="ic sm"><use href="#i-next"/></svg></em></button>
     <div class="menurow">
       <button class="tile" id="missionsBtn"><b>Missionen</b><small id="missionsInfo"></small></button>
       <button class="tile" id="upgradesBtn"><b>Upgrades</b><small id="upgradesInfo"></small></button>
-      <button class="tile" id="statsBtn"><b>Statistik</b><small id="statsInfo"></small></button>
+      <button class="tile" id="statsBtn"><b>Erfolge</b><small id="statsInfo"></small></button>
     </div>
     <button class="btn big wide" id="playBtn">Los geht's</button>
     <div class="help">Wischen: Spur wechseln, springen, rollen. Doppeltipp: Superkraft.</div>
@@ -622,6 +635,38 @@ function bookStats(g) {
   if (g.dead) stats.causes[g.cause || 'other'] = (stats.causes[g.cause || 'other'] || 0) + 1;
   store.set('stats', stats);
 }
+// ---------- Erfolge und Heldenrang ----------
+// Werte kommen nur aus vorhandenen Daten (Statistik, Helden, Missionen); Stufe 0–3 in herorush_ach ist der Merker gegen Doppelgutschrift
+const ACHIEVEMENTS = [
+  { id: 'dist', name: 'Langstrecke', val: () => stats.totalDist, t: [5000, 25000, 100000], unit: ' m' },
+  { id: 'far', name: 'Weit gekommen', val: () => stats.bestDist, t: [1000, 2500, 5000], unit: ' m' },
+  { id: 'runs', name: 'Dauerläufer', val: () => stats.runs, t: [10, 50, 200], unit: ' Läufe' },
+  { id: 'combo', name: 'Kombo-Profi', val: () => stats.bestCombo, t: [30, 60, 100], unit: 'er Kombo' },
+  { id: 'clean', name: 'Saubere Sache', val: () => stats.bestClean, t: [1000, 2000, 4000], unit: ' m ohne Stolpern' },
+  { id: 'coins', name: 'Schatzsucher', val: () => stats.coinsTotal, t: [1000, 5000, 20000], unit: ' Münzen' },
+  { id: 'near', name: 'Haarscharf', val: () => stats.near, t: [25, 100, 300], unit: '-mal haarscharf' },
+  { id: 'team', name: 'Heldenteam', val: () => owned.length, t: [2, 3, 4], unit: ' Helden' },
+  { id: 'allround', name: 'Allrounder', val: () => Math.min(...HEROES.map(h => stats.byHero[h.id] || 0)), t: [1, 5, 20], unit: ' Läufe mit jedem Helden' },
+  { id: 'missions', name: 'Auftragsheld', val: () => mdone, t: [10, 25, 50], unit: ' Missionen' },
+  { id: 'dares', name: 'Mutig', val: () => stats.dares, t: [1, 5, 20], unit: ' Mutproben', opt: true },
+  { id: 'krake', name: 'Krakenschreck', val: () => stats.krake, t: [1, 3, 10], unit: '-mal vertrieben', opt: true },
+].filter(a => !a.opt || STAT_NUM.includes(a.id)); // Zusatz-Erfolge nur, wenn der Zähler existiert
+const ACH_COIN = [50, 150, 400], ACH_PTS = [1, 2, 3], ACH_TIER = ['Bronze', 'Silber', 'Gold'];
+const RANKS = [[0, 'Neuling'], [6, 'Streckenläufer'], [16, 'Stadtheld'], [30, 'Meisterheld'], [45, 'Legende']];
+let ach = store.get('ach', {});
+{ const o = ach && typeof ach === 'object' && !Array.isArray(ach) ? ach : {}; ach = {};
+  for (const a of ACHIEVEMENTS) { const v = Number(o[a.id]); ach[a.id] = Number.isInteger(v) && v >= 0 && v <= 3 ? v : 0; } }
+const achLevel = a => { const v = Number(a.val()) || 0; let l = 0; while (l < 3 && v >= a.t[l]) l++; return l; };
+const rankPts = () => ACHIEVEMENTS.reduce((s, a) => s + ACH_PTS.slice(0, ach[a.id]).reduce((x, y) => x + y, 0), 0);
+const rankName = pts => RANKS.reduce((r, x) => pts >= x[0] ? x[1] : r, RANKS[0][1]);
+const achCount = () => ACHIEVEMENTS.reduce((s, a) => s + ach[a.id], 0);
+function checkAch() { // neu erreichte Stufen sofort gutschreiben; liefert die neuen Stufen [{ a, tier }]
+  const got = [];
+  for (const a of ACHIEVEMENTS) { const l = achLevel(a); while (ach[a.id] < l) { bank += ACH_COIN[ach[a.id]]; got.push({ a, tier: ach[a.id] }); ach[a.id]++; } }
+  if (got.length) { store.set('ach', ach); store.set('bank', bank); }
+  return got;
+}
+let achRun = []; // im laufenden Durchgang (inkl. Weiterlaufen) erreichte Stufen, für Game Over
 
 const UPGRADES = [
   { id: 'power', name: 'Kraft-Dauer', desc: 'Deine Superkraft hält länger', step: 0.12 },
@@ -1486,7 +1531,7 @@ function bankRun() { // Münzen und Rekord genau einmal gutschreiben
   const score = currentScore();
   bank += g.coins - (g.bankedCoins || 0); g.bankedCoins = g.coins; store.set('bank', bank);
   store.set('missions', missions); store.set('daily', daily);
-  bookStats(g);
+  bookStats(g); achRun.push(...checkAch());
   const isBest = score > best; if (isBest) { best = score; store.set('best', best); }
   return isBest;
 }
@@ -1515,8 +1560,13 @@ function die(msg, cause) {
     $('reviveBtn').classList.toggle('hidden', bank < cost);
     $('reviveBtn').innerHTML = `Weiterlaufen ${coinHtml} ${cost}`;
     const goalM = overGoal(g, prevBestDist);
-    $('overMissions').innerHTML = missions.filter(m => m.done && !runDoneBefore.includes(m)).map(m => `<div class="mdone"><svg class="ic sm"><use href="#i-check"/></svg><span>${missionText(m)}</span><b>${coinHtml}+${m.reward}</b></div>`).join('')
-      + missions.filter(m => !m.done && m !== goalM).map(m => `<div class="mopen"><span>${missionText(m)}</span><div class="bar"><i style="width:${Math.round(100 * m.progress / m.target)}%"></i></div><em>${fmtNum(m.progress)}/${fmtNum(m.target)}</em></div>`).join('');
+    // Zusatzzeilen ruhig halten: geschaffte Missionen, höchstens 2 Erfolgszeilen, dann offene Missionen bis insgesamt 3 Zeilen
+    const rows = missions.filter(m => m.done && !runDoneBefore.includes(m)).map(m => `<div class="mdone"><svg class="ic sm"><use href="#i-check"/></svg><span>${missionText(m)}</span><b>${coinHtml}+${m.reward}</b></div>`);
+    const achRows = achRun.map(x => `<div class="mdone ach"><i class="abadge t${x.tier + 1}"></i><span>Erfolg: ${x.a.name} ${ACH_TIER[x.tier]}</span><b>${coinHtml}+${ACH_COIN[x.tier]}</b></div>`);
+    if (achRows.length > 2) achRows.splice(1, achRows.length, `<div class="mdone ach"><i class="abadge t${achRun[1].tier + 1}"></i><span>+ ${achRun.length - 1} weitere Erfolge</span><b>${coinHtml}+${achRun.slice(1).reduce((s, x) => s + ACH_COIN[x.tier], 0)}</b></div>`);
+    rows.push(...achRows);
+    for (const m of missions) if (rows.length < 3 && !m.done && m !== goalM) rows.push(`<div class="mopen"><span>${missionText(m)}</span><div class="bar"><i style="width:${Math.round(100 * m.progress / m.target)}%"></i></div><em>${fmtNum(m.progress)}/${fmtNum(m.target)}</em></div>`);
+    $('overMissions').innerHTML = rows.join('');
     showScreen('over');
   }, 1100);
 }
@@ -3042,7 +3092,9 @@ function buildCards() {
   $('missionsInfo').textContent = `×${scoreMult()} · Serie ${daily.streak}`;
   $('missionsBtn').classList.toggle('dot', !!daily.type && !daily.done);
   $('upgradesInfo').textContent = `Stufe ${UPGRADES.reduce((a, u) => a + upgLvl(u.id), 0)}/${UPGRADES.length * 5}`;
-  $('statsInfo').textContent = stats.runs === 1 ? '1 Lauf' : `${stats.runs.toLocaleString('de-DE')} Läufe`;
+  $('statsInfo').textContent = `${achCount()} / ${ACHIEVEMENTS.length * 3}`;
+  const pts = rankPts();
+  $('rankLine').innerHTML = `<i class="rbadge"></i>${rankName(pts)} · ${pts} ${pts === 1 ? 'Punkt' : 'Punkte'}`;
 }
 // Lesbare Namen der Crash-Ursachen (Schlüssel wie in die(…, cause))
 const CAUSE_NAME = { bus: 'Bus', barrier: 'Barriere', bar: 'Balken', ramp: 'Rampe', stumble: 'Gestolpert', other: 'Sonstiges' };
@@ -3054,20 +3106,34 @@ function statBars(o, nameOf, colOf) {
   const max = keys.length ? o[keys[0]] : 1;
   return keys.map(k => `<div class="srow"${colOf ? ` style="--c:${colOf(k)}"` : ''}><span>${nameOf(k)}</span><div class="bar"><i style="width:${Math.max(4, Math.round(100 * o[k] / max))}%"></i></div><em>${fmtNum(o[k])}</em></div>`).join('');
 }
+const achTabs = () => `<div class="seg ptabs" role="tablist"><button data-tab="ach" role="tab" aria-selected="${panelKind === 'ach'}">Erfolge</button><button data-tab="stats" role="tab" aria-selected="${panelKind === 'stats'}">Statistik</button></div>`;
+function renderAch() {
+  const pts = rankPts(), next = RANKS.find(r => r[0] > pts);
+  $('panelTitle').textContent = 'Erfolge';
+  $('panelSub').textContent = `${rankName(pts)} · ${pts} Rangpunkte` + (next ? ` · noch ${next[0] - pts} bis ${next[1]}` : ' · höchster Rang');
+  $('panelBody').innerHTML = achTabs() + ACHIEVEMENTS.map(a => {
+    const l = ach[a.id], v = Math.max(0, Number(a.val()) || 0), goal = a.t[Math.min(2, l)];
+    const sub = l >= 3 ? `Gold erreicht · ${fmtNum(v)}${a.unit}` : `${ACH_TIER[l]}: ${fmtNum(Math.min(v, goal))} / ${fmtNum(goal)}${a.unit}`;
+    return `<div class="mrow ach"><i class="abadge t${l}" aria-label="${l ? ACH_TIER[l - 1] : 'offen'}"></i><div><b>${a.name}</b>
+      <div class="bar"><i style="width:${l >= 3 ? 100 : Math.round(100 * Math.min(1, v / goal))}%"></i></div><small>${sub}</small></div>
+      ${l >= 3 ? '<div class="rw"><svg class="ic sm"><use href="#i-check"/></svg></div>' : `<div class="rw">${coinHtml}+${ACH_COIN[l]}</div>`}</div>`;
+  }).join('');
+}
 function renderStats() {
   $('panelTitle').textContent = 'Statistik';
   $('panelSub').textContent = 'Alle Läufe seit Beginn, mit allen Helden.';
-  if (!stats.runs) { $('panelBody').innerHTML = '<div class="sempty">Noch keine Läufe. Starte deinen ersten Lauf!</div>'; return; }
+  if (!stats.runs) { $('panelBody').innerHTML = achTabs() + '<div class="sempty">Noch keine Läufe. Starte deinen ersten Lauf!</div>'; return; }
   const cell = (v, l) => `<div class="scell"><b>${v}</b><small>${l}</small></div>`;
   const fav = HEROES.find(h => h.id === topOf(stats.byHero));
   const cause = topOf(stats.causes);
   const heroName = id => (HEROES.find(h => h.id === id) || { name: id }).name;
   const heroCol = id => (HEROES.find(h => h.id === id) || { color: '#ffc83d' }).color;
-  $('panelBody').innerHTML = '<div class="sgrid">'
+  $('panelBody').innerHTML = achTabs() + '<div class="sgrid">'
     + cell(fmtNum(stats.runs), 'Läufe') + cell(fmtDist(stats.totalDist), 'Gesamtstrecke')
     + cell(fmtDist(stats.bestDist), 'Beste Strecke') + cell(fmtDist(stats.bestClean), 'Ohne Stolpern')
     + cell('×' + fmtNum(stats.bestCombo), 'Beste Kombo') + cell(fmtNum(stats.near), 'Haarscharf')
     + `<div class="scell"><b style="display:flex;align-items:center;gap:6px">${coinHtml}${fmtNum(stats.coinsTotal)}</b><small>Münzen gesamt</small></div>`
+    + (STAT_NUM.includes('dares') ? cell(fmtNum(stats.dares), 'Mutproben') : '') + (STAT_NUM.includes('krake') ? cell(fmtNum(stats.krake), 'Krake vertrieben') : '')
     + cell(cause ? CAUSE_NAME[cause] || cause : '–', 'Häufigster Crash') + '</div>'
     + (fav ? `<div class="slabel">Lieblingsheld</div><div class="sfav" style="--c:${fav.color}"><img src="${portraits[fav.id] || ''}" alt=""><div><b>${fav.name}</b><small>${fmtNum(stats.byHero[fav.id])} von ${fmtNum(stats.runs)} Läufen</small></div></div>` : '')
     + `<div class="slabel">Läufe je Held</div>` + statBars(stats.byHero, heroName, heroCol)
@@ -3118,6 +3184,7 @@ let panelKind = '';
 function renderPanel() {
   $('panelCoins').textContent = bank.toLocaleString('de-DE');
   if (panelKind === 'stats') renderStats();
+  else if (panelKind === 'ach') renderAch();
   else if (panelKind === 'missions') {
     $('panelTitle').textContent = 'Missionen';
     const left = 2 - (mdone % 2);
@@ -3152,7 +3219,10 @@ function dailyCard() {
 function openPanel(kind) { panelKind = kind; renderPanel(); state = 'panel'; showScreen('panel'); }
 $('missionsBtn').onclick = () => openPanel('missions');
 $('upgradesBtn').onclick = () => openPanel('upgrades');
-$('statsBtn').onclick = () => openPanel('stats');
+$('statsBtn').onclick = () => openPanel('ach');
+$('rankLine').onclick = () => openPanel('ach');
+$('panelBody').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (t) { panelKind = t.dataset.tab; renderPanel(); } });
+function achToast(got) { if (got.length) toast(got.length === 1 ? `ERFOLG: ${got[0].a.name.toUpperCase()} ${ACH_TIER[got[0].tier].toUpperCase()}  +${ACH_COIN[got[0].tier]}` : `${got.length} ERFOLGE  +${got.reduce((s, x) => s + ACH_COIN[x.tier], 0)}`, '#ffd84a'); }
 $('panelClose').onclick = () => { state = 'menu'; buildCards(); showScreen('menu'); };
 $('panelBody').addEventListener('click', e => {
   const b = e.target.closest('[data-upg]');
@@ -3161,7 +3231,7 @@ $('panelBody').addEventListener('click', e => {
   const nowMs = performance.now();
   if (l >= 5 || bank < cost || nowMs - (renderPanel.lastBuy || 0) < 450) return;
   renderPanel.lastBuy = nowMs;
-  bank -= cost; upg[id] = l + 1; store.set('bank', bank); store.set('upg', upg);
+  bank -= cost; upg[id] = l + 1; store.set('bank', bank); store.set('upg', upg); achToast(checkAch());
   sfx.init(); sfx.unlock(); renderPanel();
 });
 $('reviveBtn').onclick = revive;
@@ -3192,6 +3262,7 @@ $('showAct').onclick = () => {
   if (!owned.includes(h.id)) {
     if (bank < h.cost) return;
     bank -= h.cost; owned.push(h.id); store.set('bank', bank); store.set('owned', owned); sfx.init(); sfx.unlock();
+    achToast(checkAch());
   }
   selected = h.id; store.set('selected', selected); updateShowUI();
 };
@@ -3206,7 +3277,7 @@ $('showAct').onclick = () => {
 }
 
 let runDoneBefore = [];
-function startGame() { toastClear(); refreshMissions(); runDoneBefore = missions.filter(m => m.done); sfx.init(); sfx.setZone(0, true); sfx.startMusic(); newGame(); state = 'play'; showScreen(null); updateHUD(); }
+function startGame() { toastClear(); achRun = []; refreshMissions(); runDoneBefore = missions.filter(m => m.done); sfx.init(); sfx.setZone(0, true); sfx.startMusic(); newGame(); state = 'play'; showScreen(null); updateHUD(); }
 // Nach "Weiter" läuft erst ein Countdown 3 – 2 – 1; solange bleibt der Zustand 'pause' (keine Eingaben ans Spiel)
 let resumeTimer = null;
 function stopCountdown() { clearTimeout(resumeTimer); resumeTimer = null; $('count').classList.add('hidden'); }
