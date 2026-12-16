@@ -2512,12 +2512,12 @@ const jetPack = new THREE.Group(); scene.add(jetPack); jetPack.visible = false;
   }
   jetPack.add(mesh(G_BOX, jd, 0, 1.32, 0.3, 0.2, 0.3, 0.06, false));
 }
-const flameMat = new THREE.MeshBasicMaterial({ map: canvasTex(16, 64, (c, w, h) => {
+const jetFlameMat = new THREE.MeshBasicMaterial({ map: canvasTex(16, 64, (c, w, h) => {
   const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, 'rgba(255,250,220,1)'); g.addColorStop(0.3, 'rgba(255,190,80,.9)'); g.addColorStop(0.7, 'rgba(255,110,40,.45)'); g.addColorStop(1, 'rgba(255,80,30,0)');
   c.fillStyle = g; c.fillRect(0, 0, w, h);
 }), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-const G_FLAME = new THREE.ConeGeometry(0.085, 0.62, 14, 1, true).rotateX(Math.PI).translate(0, -0.31, 0);
-const jetFlames = [-1, 1].map(s => { const f = mesh(G_FLAME, flameMat, s * 0.14, 0.93, 0.34, 1, 1, 1, false); jetPack.add(f); return f; });
+const G_JETFLAME = new THREE.ConeGeometry(0.085, 0.62, 14, 1, true).rotateX(Math.PI).translate(0, -0.31, 0);
+const jetFlames = [-1, 1].map(s => { const f = mesh(G_JETFLAME, jetFlameMat, s * 0.14, 0.93, 0.34, 1, 1, 1, false); jetPack.add(f); return f; });
 const jetGlow = [glow('#ff9a3a', 1.1, 0.8), glow('#ff9a3a', 1.1, 0.8)]; jetGlow.forEach((j, i) => { j.position.set(i ? 0.14 : -0.14, 0.78, 0.34); jetPack.add(j); });
 // Schwung-Fäden: leuchtende dünne Stränge mit weichem Schein statt 1-Pixel-Linien
 const G_THREAD = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0);
