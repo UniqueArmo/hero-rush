@@ -1651,7 +1651,7 @@ const hazardTex = canvasTex(256, 64, (c, w, h) => {
   for (let x = -h; x < w; x += 48) { c.beginPath(); c.moveTo(x, h); c.lineTo(x + 24, h); c.lineTo(x + 24 + h, 0); c.lineTo(x + h, 0); c.fill(); }
 });
 const M = {
-  stripe: new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.6 }),
+  stripe: new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.5 }),
   hazard: new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.6 }),
   steel: mat('#4a4d5c', { m: 0.7, r: 0.4 }),
   yellow: mat('#ffcc33', { m: 0.2, r: 0.5 }),
@@ -1659,61 +1659,161 @@ const M = {
   tire: mat('#151515', { r: 0.9 }),
   light: basic('#fff6c0'),
   warn: basic('#ff7a1a'),
+  red: basic('#ff3b3b'),
   dark: mat('#151826', { r: 0.7 }),
   crate: mat('#b07a3a', { r: 0.8 }),
   gate: mat('#ffd84a', { m: 0.6, r: 0.3, e: '#a86a00', ei: 0.4 }),
+  rubber: mat('#1d1f2a', { r: 0.95 }),
+  reflect: mat('#f2f2f2', { r: 0.35, e: '#2a2a2a' }),
 };
-const busMats = { 48: mat('#f5b818', { m: 0.3, r: 0.45 }), 200: mat('#2a8be0', { m: 0.3, r: 0.45 }), 350: mat('#e0303f', { m: 0.3, r: 0.45 }) };
-const G_RAMP = new THREE.ExtrudeGeometry(new THREE.Shape().moveTo(0, 0).lineTo(4, 0).lineTo(4, 3.1).lineTo(0, 0), { depth: 2, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-1, 0, 0);
-const G_WHEEL = new THREE.CylinderGeometry(0.46, 0.46, 0.32, 18).rotateZ(Math.PI / 2);
+// Mehrere Grundformen zu EINER Geometrie verschmelzen (weniger Zeichenaufrufe pro Hindernis)
+// Teil: [geo, x, y, z, rx, ry, rz, sx, sy, sz]
+function mergeGeo(parts) {
+  const pos = [], nor = [], uv = [], m4 = new THREE.Matrix4(), e = new THREE.Euler(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  for (const [g0, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx] of parts) {
+    const g = g0.index ? g0.toNonIndexed() : g0.clone();
+    g.applyMatrix4(m4.compose(v.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), sc.set(sx, sy, sz)));
+    for (const a of g.attributes.position.array) pos.push(a);
+    for (const a of g.attributes.normal.array) nor.push(a);
+    if (g.attributes.uv) for (const a of g.attributes.uv.array) uv.push(a); else for (let i = 0; i < g.attributes.position.count * 2; i++) uv.push(0);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return out;
+}
+// UV einer Geometrie flächig über ein Rechteck (x0..x1, y0..y1) legen – für Streifen-Texturen auf abgerundeten Platten
+function planarUV(geo, x0, x1, y0, y1) {
+  const p = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) - x0) / (x1 - x0), (p.getY(i) - y0) / (y1 - y0));
+  return geo;
+}
 function rrShape(x0, y0, x1, y1, r) {
   const sh = new THREE.Shape(); sh.moveTo(x0 + r, y0); sh.lineTo(x1 - r, y0); sh.quadraticCurveTo(x1, y0, x1, y0 + r); sh.lineTo(x1, y1 - r); sh.quadraticCurveTo(x1, y1, x1 - r, y1);
   sh.lineTo(x0 + r, y1); sh.quadraticCurveTo(x0, y1, x0, y1 - r); sh.lineTo(x0, y0 + r); sh.quadraticCurveTo(x0, y0, x0 + r, y0); return sh;
 }
+const roundPlate = (x0, y0, x1, y1, r, d, bv) => new THREE.ExtrudeGeometry(rrShape(x0, y0, x1, y1, r), { depth: d, bevelEnabled: true, bevelSize: bv, bevelThickness: bv, bevelSegments: 2, curveSegments: 5 }).translate(0, 0, -d / 2);
+
+// Barriere (1,9 breit, 1,05 hoch): gerundete Pfosten mit Reflektorringen, A-Füße, zwei Planken, Warnleuchte
+const G_BARRIER = (() => {
+  const post = new THREE.CylinderGeometry(0.05, 0.055, 1.0, 10), leg = new THREE.CylinderGeometry(0.03, 0.03, 0.62, 6);
+  const parts = [];
+  for (const s of [-0.8, 0.8]) {
+    parts.push([post, s, 0.5, -0.06]);
+    for (const k of [-1, 1]) parts.push([leg, s, 0.3, -0.06 + k * 0.12, -k * 0.42]);
+  }
+  return {
+    steel: mergeGeo(parts),
+    feet: mergeGeo([-0.8, 0.8].map(s => [new THREE.CapsuleGeometry(0.055, 0.42, 3, 8), s, 0.055, -0.06, Math.PI / 2])),
+    board: mergeGeo([[planarUV(roundPlate(-0.92, 0.57, 0.92, 0.99, 0.08, 0.05, 0.022), -0.92, 0.92, 0.57, 0.99)], [planarUV(roundPlate(-0.88, 0.27, 0.88, 0.39, 0.05, 0.04, 0.018), -0.88, 0.88, 0.2, 0.46)]]),
+    ring: mergeGeo([-0.8, 0.8].flatMap(s => [[new THREE.CylinderGeometry(0.058, 0.058, 0.05, 10, 1, true), s, 0.13, -0.06], [new THREE.CylinderGeometry(0.058, 0.058, 0.05, 10, 1, true), s, 0.48, -0.06]])),
+    dots: mergeGeo([-0.74, 0.74].map(s => [new THREE.CircleGeometry(0.045, 12), s, 0.33, 0.045])),
+    housing: mergeGeo([[new THREE.CylinderGeometry(0.06, 0.075, 0.09, 12), 0.8, 1.04, -0.06]]),
+    lens: new THREE.SphereGeometry(0.07, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0.8, 1.085, -0.06),
+  };
+})();
+// Warnbalken (Unterkante 1,45, Oberkante 2,3): gefaster Balken an zwei Pfosten, Leuchten oben und unten
+const beamTex = canvasTex(256, 110, (c, w, h) => {
+  c.fillStyle = '#ffc62e'; c.fillRect(0, 0, w, h); c.fillStyle = '#1a1c28';
+  for (let x = -h; x < w + h; x += 56) { c.beginPath(); c.moveTo(x, h); c.lineTo(x + 28, h); c.lineTo(x + 28 + h * 0.6, 0); c.lineTo(x + h * 0.6, 0); c.fill(); }
+  const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, 'rgba(255,255,255,.22)'); g.addColorStop(0.35, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,.25)');
+  c.fillStyle = g; c.fillRect(0, 0, w, h);
+});
+M.beam = new THREE.MeshStandardMaterial({ map: beamTex, roughness: 0.45, metalness: 0.15 });
+M.post = mat('#5a5f72', { m: 0.65, r: 0.35 });
+const G_BAR = (() => {
+  const post = new THREE.CylinderGeometry(0.075, 0.085, 2.62, 12), base = new THREE.CylinderGeometry(0.17, 0.19, 0.07, 14);
+  const housing = new THREE.CylinderGeometry(0.075, 0.09, 0.1, 12);
+  return {
+    beam: planarUV(roundPlate(-0.98, 1.5, 0.98, 2.25, 0.1, 0.18, 0.05), -1.03, 1.03, 1.45, 2.3),
+    post: mergeGeo([-0.94, 0.94].flatMap(s => [[post, s, 1.31, -0.2], [housing, s, 2.66, -0.2]])),
+    base: mergeGeo([-0.94, 0.94].map(s => [base, s, 0.035, -0.2])),
+    lens: mergeGeo([...[-0.94, 0.94].map(s => [new THREE.SphereGeometry(0.08, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), s, 2.71, -0.2]),
+      ...[-0.6, 0.6].map(s => [new THREE.SphereGeometry(0.07, 12, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), s, 1.46, 0])]),
+  };
+})();
+// Rampe (4 lang, auf 3,1): Deck mit Riffelprofil, Seitenwangen mit Aussparung, Querträger, gerundete Kanten
+const rampTex = canvasTex(64, 128, (c, w, h) => {
+  c.fillStyle = '#4a4f63'; c.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 16) { c.fillStyle = '#6d7389'; c.fillRect(0, y, w, 5); c.fillStyle = '#2c2f3d'; c.fillRect(0, y + 5, w, 3); }
+  c.fillStyle = '#ffcc33'; c.fillRect(0, 0, 4, h); c.fillRect(w - 4, 0, 4, h);
+}, true);
+rampTex.repeat.set(1, 3);
+M.rampDeck = new THREE.MeshStandardMaterial({ map: rampTex, roughness: 0.6, metalness: 0.35 });
+const G_RAMP = (() => {
+  const SL = Math.hypot(4, 3.1), ang = Math.atan2(3.1, 4);
+  // Seitenansicht: x = Abstand in Laufrichtung (0 = unten, 4 = oben am Bus), y = Höhe
+  const toWorld = (g, xOff) => g.rotateY(Math.PI / 2).translate(xOff, 0, 0); // Form-x → −z
+  const cheek = new THREE.Shape().moveTo(0, 0).lineTo(4, 0).lineTo(4, 3.28).lineTo(0, 0.18).lineTo(0, 0);
+  cheek.holes.push(new THREE.Path().moveTo(1.5, 0.28).lineTo(3.72, 0.28).lineTo(3.72, 2.0).lineTo(1.5, 0.28));
+  const cheekG = new THREE.ExtrudeGeometry(cheek, { depth: 0.05, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 });
+  const slab = new THREE.ExtrudeGeometry(new THREE.Shape().moveTo(0, 0).lineTo(4, 3.1).lineTo(4, 2.9).lineTo(0.26, 0).lineTo(0, 0), { depth: 1.8, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 });
+  const tube = new THREE.CylinderGeometry(0.06, 0.06, 1.86, 8);
+  const steel = mergeGeo([[toWorld(slab, -0.9)], [new THREE.BoxGeometry(1.8, 2.9, 0.1), 0, 1.45, -3.95], ...[1.2, 2.3, 3.4].map(d => [tube, 0, d * 0.775 - 0.35, -d, 0, 0, Math.PI / 2])]);
+  const cheeks = mergeGeo([[toWorld(cheekG.clone(), -0.99)], [toWorld(cheekG, 0.94)]]);
+  const deck = new THREE.PlaneGeometry(1.74, SL).rotateX(-Math.PI / 2 + ang).translate(0, 1.55 + 0.05, -2);
+  const lip = planarUV(new THREE.PlaneGeometry(1.74, 0.34), -0.87, 0.87, -0.17, 0.17).rotateX(-Math.PI / 2 + ang).translate(0, 0.17 * Math.sin(ang) + 0.058, -0.17 * Math.cos(ang));
+  return { steel, cheeks, deck, lip };
+})();
+const busMats = { 48: mat('#f5b818', { m: 0.3, r: 0.45 }), 200: mat('#2a8be0', { m: 0.3, r: 0.45 }), 350: mat('#e0303f', { m: 0.3, r: 0.45 }) };
 // Bus-Karosserie: abgerundeter Querschnitt über 12 m Länge, Front bei z = 0, Dach bei y = 3,1
-const G_BUS = new THREE.ExtrudeGeometry(rrShape(-0.88, 0.37, 0.88, 2.98, 0.3), { depth: 11.76, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.12, bevelSegments: 3, curveSegments: 8 }).translate(0, 0, -11.88);
+const busBody = (len) => new THREE.ExtrudeGeometry(rrShape(-0.88, 0.37, 0.88, 2.98, 0.3), { depth: len - 0.24, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.12, bevelSegments: 3, curveSegments: 8 }).translate(0, 0, -len + 0.12);
+const G_WHEEL = new THREE.CylinderGeometry(0.46, 0.46, 0.32, 18).rotateZ(Math.PI / 2);
 const G_BUS_WIND = new THREE.ShapeGeometry(rrShape(-0.8, 1.5, 0.8, 2.68, 0.2), 6);
 const G_BUS_SIGN = new THREE.ShapeGeometry(rrShape(-0.6, 2.75, 0.6, 2.92, 0.06), 4);
 const G_HEADLIGHT = new THREE.CircleGeometry(0.14, 22);
 const G_BUMPER = new THREE.CapsuleGeometry(0.1, 1.6, 4, 10).rotateZ(Math.PI / 2);
 const G_ARCH = new THREE.CircleGeometry(0.62, 22, 0, Math.PI);
-M.busWhite = mat('#ffffff', { r: 0.35 }); M.busSign = basic('#ffb030');
+M.busWhite = mat('#ffffff', { r: 0.35 }); M.busRoof = mat('#c9ccd8', { r: 0.6, m: 0.2 }); M.busSign = basic('#ffb030');
+// Busteile je Material verschmolzen; "Kolonne": vorne mit Faltenbalg statt Front, hinten 0,3 kürzer (Lücke für den Balg)
+const G_BUSV = (() => {
+  const pill = [-2.9, -5.0, -7.2, -9.3].map(zz => [G_BOX, 0, 2.19, zz, 0, 0, 0, 2.04, 0.94, 0.14]);
+  const arches = [], wheels = [];
+  for (const zz of [-2.2, -9.6]) for (const s of [-1, 1]) { arches.push([G_ARCH, s * 1.006, 0.46, zz, 0, s * Math.PI / 2, 0]); wheels.push([G_WHEEL, s * 0.9, 0.46, zz]); }
+  const fold = [];
+  for (let k = 0; k < 4; k++) fold.push([roundPlate(-0.9 + (k % 2) * 0.05, 0.5 + (k % 2) * 0.05, 0.9 - (k % 2) * 0.05, 3.0 - (k % 2) * 0.04, 0.3, 0.06, 0.02), 0, 0, 0.04 + k * 0.075]);
+  const v = (front, short) => ({
+    body: mergeGeo([[busBody(short ? 11.7 : 12)], ...pill]),
+    glass: mergeGeo([[G_BOX, 0, 2.19, -6.1, 0, 0, 0, 2.024, 0.94, 10.4], ...(front ? [[G_BUS_WIND, 0, 0, 0.006]] : [])]),
+    white: mergeGeo([[G_BOX, 0, 1.25, -6, 0, 0, 0, 2.03, 0.13, 11.3]]),
+    roof: mergeGeo([[roundPlate(-0.75, -5.3, 0.75, 5.3, 0.3, 0.02, 0.02), 0, 3.09, -6, Math.PI / 2], ...[-3.4, -8.6].map(zz => [roundPlate(-0.42, -0.5, 0.42, 0.5, 0.12, 0.03, 0.025), 0, 3.115, zz, Math.PI / 2])]),
+    dark: mergeGeo([...arches, ...(front ? [[G_BUMPER, 0, 0.44, 0]] : fold)]),
+    tire: mergeGeo(wheels),
+  });
+  return { solo: v(true, false), lead: v(true, true), mid: v(false, true), tail: v(false, false) };
+})();
+const G_BUS_FRONT = mergeGeo([[G_BUS_SIGN, 0, 0, 0.008]]), G_BUS_LIGHTS = mergeGeo([-0.62, 0.62].map(s => [G_HEADLIGHT, s, 0.9, 0.008]));
 const G_LIGHTBALL = new THREE.SphereGeometry(0.09, 10, 8);
+function busNeighbor(o, dz) { // steht direkt davor/dahinter ein Bus in derselben Spur?
+  const L = (game || menuView).obs;
+  for (const q of L) if (q !== o && q.type === 'bus' && q.lane === o.lane && Math.abs(q.z - (o.z + dz)) < 0.2) return true;
+  return false;
+}
 function makeObstacle(o) {
   const g = new THREE.Group();
   if (o.type === 'barrier') {
-    g.add(mesh(G_BOX, M.stripe, 0, 0.78, 0, 1.9, 0.48, 0.12));
-    for (const s of [-0.75, 0.75]) {
-      g.add(mesh(G_BOX, M.steel, s, 0.39, 0, 0.1, 0.78, 0.1));
-      g.add(mesh(G_BOX, M.steel, s, 0.03, 0, 0.12, 0.06, 0.6));
-    }
-    const lt = mesh(G_LIGHTBALL, M.warn, 0.7, 1.08, 0, 1, 1, 1, false); g.add(lt); g.userData.lt = lt;
-    const gl = glow('#ff7a1a', 1.2, 0.9); gl.position.set(0.7, 1.08, 0.05); g.add(gl);
+    const B = G_BARRIER;
+    g.add(mesh(B.board, M.stripe), mesh(B.steel, M.steel), mesh(B.feet, M.rubber, 0, 0, 0, 1, 1, 1, false), mesh(B.ring, M.reflect, 0, 0, 0, 1, 1, 1, false),
+      mesh(B.dots, M.red, 0, 0, 0, 1, 1, 1, false), mesh(B.housing, M.yellow, 0, 0, 0, 1, 1, 1, false), mesh(B.lens, M.warn, 0, 0, 0, 1, 1, 1, false));
+    const gl = glow('#ff7a1a', 1.1, 0.85); gl.position.set(0.8, 1.11, 0.02); g.add(gl);
   } else if (o.type === 'bar') {
-    for (const s of [-0.95, 0.95]) g.add(mesh(G_BOX, M.yellow, s, o.h / 2, 0, 0.16, o.h, 0.16));
-    g.add(mesh(G_BOX, M.hazard, 0, (o.y0 + o.h) / 2, 0, 2.0, o.h - o.y0, 0.3));
-    for (const s of [-0.6, 0.6]) { const gl = glow('#ff4040', 1.1, 0.9); gl.position.set(s, o.y0 - 0.05, 0.2); g.add(gl); }
+    const B = G_BAR;
+    g.add(mesh(B.beam, M.beam), mesh(B.post, M.post), mesh(B.base, M.rubber, 0, 0, 0, 1, 1, 1, false), mesh(B.lens, M.red, 0, 0, 0, 1, 1, 1, false));
+    for (const s of [-0.6, 0.6]) { const gl = glow('#ff4040', 1.0, 0.85); gl.position.set(s, o.y0 - 0.06, 0.15); g.add(gl); }
+    for (const s of [-0.94, 0.94]) { const gl = glow('#ff4040', 0.9, 0.7); gl.position.set(s, 2.74, -0.1); g.add(gl); }
   } else if (o.type === 'ramp') {
-    g.add(mesh(G_RAMP, M.yellow));
-    const top = mesh(G_BOX, M.hazard, 0, 1.58, -2, 1.6, 0.04, 0.5, false); top.rotation.x = Math.atan2(3.1, 4); g.add(top);
+    const R = G_RAMP;
+    g.add(mesh(R.steel, M.steel), mesh(R.cheeks, M.yellow), mesh(R.deck, M.rampDeck, 0, 0, 0, 1, 1, 1, false), mesh(R.lip, M.hazard, 0, 0, 0, 1, 1, 1, false));
   } else if (o.type === 'bus') {
-    // abgerundete Karosserie (Dach bei 3,1), Fensterband, Front mit Scheibe und Scheinwerfern, Radkästen
     const body = busMats[o.hue] || busMats[48];
-    g.add(mesh(G_BUS, body));
-    g.add(mesh(G_BOX, M.glass, 0, 2.19, -6.1, 2.024, 0.94, 10.4, false));
-    for (const zz of [-2.9, -5.0, -7.2, -9.3]) g.add(mesh(G_BOX, body, 0, 2.19, zz, 2.04, 0.94, 0.14, false));
-    g.add(mesh(G_BOX, M.busWhite, 0, 1.25, -6, 2.03, 0.13, 11.3, false));
-    g.add(mesh(G_BOX, M.busWhite, 0, 3.1, -6, 1.5, 0.04, 10.6, false));
-    g.add(mesh(G_BUS_WIND, M.glass, 0, 0, 0.006, 1, 1, 1, false));
-    g.add(mesh(G_BUS_SIGN, M.busSign, 0, 0, 0.008, 1, 1, 1, false));
-    g.add(mesh(G_BUMPER, M.dark, 0, 0.44, 0.0, 1, 1, 1, false));
-    for (const s of [-0.62, 0.62]) {
-      g.add(mesh(G_HEADLIGHT, M.light, s, 0.9, 0.008, 1, 1, 1, false));
-      const gl = glow('#fff2b0', 1.8, 0.8); gl.position.set(s, 0.9, 0.3); g.add(gl);
-    }
-    for (const zz of [-2.2, -o.len + 2.4]) for (const s of [-1, 1]) {
-      const arch = mesh(G_ARCH, M.dark, s * 1.006, 0.46, zz, 1, 1, 1, false); arch.rotation.y = s * Math.PI / 2; g.add(arch);
-      g.add(mesh(G_WHEEL, M.tire, s * 0.9, 0.46, zz, 1, 1, 1, false));
+    const prev = busNeighbor(o, -12), next = busNeighbor(o, 12);
+    const V = G_BUSV[prev ? (next ? 'mid' : 'tail') : (next ? 'lead' : 'solo')];
+    g.add(mesh(V.body, body), mesh(V.glass, M.glass, 0, 0, 0, 1, 1, 1, false), mesh(V.white, M.busWhite, 0, 0, 0, 1, 1, 1, false),
+      mesh(V.dark, M.dark, 0, 0, 0, 1, 1, 1, false), mesh(V.tire, M.tire, 0, 0, 0, 1, 1, 1, false), mesh(V.roof, M.busRoof, 0, 0, 0, 1, 1, 1, false));
+    if (!prev) {
+      g.add(mesh(G_BUS_FRONT, M.busSign, 0, 0, 0, 1, 1, 1, false), mesh(G_BUS_LIGHTS, M.light, 0, 0, 0, 1, 1, 1, false));
+      for (const s of [-0.62, 0.62]) { const gl = glow('#fff2b0', 1.8, 0.8); gl.position.set(s, 0.9, 0.3); g.add(gl); }
     }
   } else if (o.type === 'crate') { // Platzhalter Kistenstapel (2 × 2 Würfel) – Feinschliff Welt-Agent
     for (const yy of [0.6, 1.8]) for (const s of [-0.5, 0.5]) g.add(mesh(G_BOX, M.crate, s, yy, 0, 0.95, 1.15, 0.95));
