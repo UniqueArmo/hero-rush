@@ -300,7 +300,7 @@ import * as THREE from './three.module.min.js';
 // ---------- Helden ----------
 const HEROES = [
   { id:'volt', name:'Volt', arch:'Der Speedster', color:'#19d3c5', cost:0,
-    power:'dash', powerName:'Dash', passive:'Windschatten: Deine Münz-Kombo hält 50 % länger.', desc:'Speed-Dash: 3 Sek. superschnell & unverwundbar – bricht durch alles.' },
+    power:'dash', powerName:'Dash', passive:'Windschatten: Deine Münz-Kombo hält 25 % länger.', desc:'Speed-Dash: 3 Sek. superschnell & unverwundbar – bricht durch alles.' },
   { id:'bastion', name:'Bastion', arch:'Der Tech-Anzug', color:'#3ee07a', cost:400,
     power:'shield', powerName:'Schild', passive:'Panzerung: Der erste Rempler pro Lauf zählt nicht.', desc:'Energieschild: fängt 8 Sek. lang einen Treffer ab.' },
   { id:'weaver', name:'Weaver', arch:'Der Wandkletterer', color:'#ff7a1a', cost:1000,
@@ -326,16 +326,16 @@ if (!owned.includes(selected)) selected = 'volt';
 
 // ---------- Missionen, Upgrades, Multiplikator ----------
 const MISSION_POOL = [
-  { type: 'coins', targets: [150, 300, 500], text: n => `Sammle ${n} Münzen`, add: true },
-  { type: 'dist', targets: [500, 1000, 2000], text: n => `Laufe ${n} m in einem Lauf` },
+  { type: 'coins', targets: [300, 600, 1000], old: [150, 300, 500], text: n => `Sammle ${n} Münzen`, add: true },
+  { type: 'dist', targets: [1000, 2000, 4000], old: [500, 1000, 2000], text: n => `Laufe ${n} m in einem Lauf` },
   { type: 'roofs', targets: [3, 6], text: n => `Lauf ${n}-mal über ein Busdach`, add: true },
   { type: 'powers', targets: [3, 6], text: n => `Nutze ${n}-mal deine Superkraft`, add: true },
   { type: 'pickups', targets: [4, 8], text: n => `Sammle ${n} Power-ups`, add: true },
   { type: 'rolls', targets: [15, 30], text: n => `Mache ${n} Vorwärtsrollen`, add: true },
   { type: 'jumps', targets: [30, 60], text: n => `Springe ${n}-mal`, add: true },
-  { type: 'combo', targets: [20, 40], text: n => `Erreiche eine Münz-Kombo von ${n}` },
+  { type: 'combo', targets: [40, 80], old: [20, 40], text: n => `Erreiche eine Münz-Kombo von ${n}` },
   { type: 'clean', targets: [600, 1200], text: n => `Laufe ${n} m ohne zu stolpern` },
-  { type: 'score', targets: [1500, 4000, 8000], text: n => `Erreiche ${n} Punkte in einem Lauf` },
+  { type: 'score', targets: [3000, 10000, 25000], old: [1500, 4000, 8000], text: n => `Erreiche ${n} Punkte in einem Lauf` },
   { type: 'near', targets: [5, 10, 20], text: n => `Weiche ${n}-mal haarscharf aus`, add: true },
   { type: 'crates', targets: [5, 10], text: n => `Rolle durch ${n} Kistenstapel`, add: true },
   { type: 'held', targets: [1, 3], text: n => `Sammle ${n}-mal alle Buchstaben H-E-L-D`, add: true },
@@ -350,7 +350,9 @@ if (!Array.isArray(missions)) missions = [];
   const seen = new Set();
   missions = missions.filter(m => {
     if (!m || typeof m !== 'object') return false;
-    const q = MISSION_POOL.find(x => x.type === m.type), tier = q ? q.targets.indexOf(m.target) : -1;
+    const q = MISSION_POOL.find(x => x.type === m.type);
+    let tier = q ? q.targets.indexOf(m.target) : -1;
+    if (q && tier < 0 && q.old) tier = q.old.indexOf(m.target); // alte, gespeicherte Ziele (vor Version 22) bleiben gültig
     if (tier < 0 || seen.has(m.type) || m.done) return false;
     if (!Number.isFinite(m.progress) || m.progress < 0 || m.progress >= m.target) return false;
     seen.add(m.type); m.reward = [80, 150, 250][tier]; m.done = false; m.progress = Math.floor(m.progress);
@@ -484,7 +486,7 @@ const UPGRADES = [
   { id: 'energy', name: 'Energie-Speicher', desc: 'Die Superkraft lädt schneller auf', step: 0.15 },
   { id: 'pickup', name: 'Power-up-Dauer', desc: 'Magnet, x2, Sprungschuhe und Jetpack halten länger', step: 0.12 },
 ];
-const UPG_COST = [150, 300, 600, 1000, 1500];
+const UPG_COST = [150, 300, 600, 2000, 3500];
 let upg = store.get('upg', {});
 if (!upg || typeof upg !== 'object' || Array.isArray(upg)) upg = {};
 const upgLvl = id => { const v = Number(upg[id]); return Number.isFinite(v) ? Math.max(0, Math.min(5, Math.floor(v))) : 0; };
@@ -692,7 +694,7 @@ function newGame() {
     dare: null, gateZone: -1, dares: 0, // Mutprobe: { left: Meter, pot: Münzen im Topf }
     world: 0, marks: [], markPos: 150, // Weltreise: aktueller Welt-Index, Wahrzeichen {world, wi, k, z, x, side}, nächste Wahrzeichen-Position (m)
     boss: null, bossAt: 2000, bossQ: false, bossRows: 0, krakes: 0, // Krake-Begegnung (Daten siehe updateBoss)
-    letters: 0, helds: 0, letterIn: 10 + Math.floor(Math.random() * 4), heroQ: false, // H-E-L-D: gesammelte Buchstaben (0–4) im laufenden Durchgang
+    letters: 0, helds: 0, letterIn: 8 + Math.floor(Math.random() * 3), heroQ: false, // H-E-L-D: gesammelte Buchstaben (0–4) im laufenden Durchgang
     power: 0, shield: 0, invuln: 0, bumpGrace: 0, stumble: 0, flash: 0,
     villain: 1.0, // 0 = nah, 1 = weg
     recDist: stats.bestDist, recPassed: false, // Rekord-Marke: Momentaufnahme beim Start, wandert nicht mit
@@ -850,7 +852,7 @@ function spawnRow(z) {
       coinLane = -1; arc = st === 1; onlyLane = P.F;
     }
     P.step++;
-    if (P.step >= PAT_LEN[P.id] && P.id === 'hero') { g.letters = 0; g.letterIn = 8 + Math.floor(Math.random() * 4); }
+    if (P.step >= PAT_LEN[P.id] && P.id === 'hero') { g.letters = 0; g.letterIn = 6 + Math.floor(Math.random() * 4); }
     if (P.step >= PAT_LEN[P.id]) { if (P.id !== 'breath' && P.id !== 'hero') g.patIn = Math.max(3, Math.round((Math.round(10 - 4 * df) + Math.floor(Math.random() * (5 - 2 * df))) * sty.patMul)); g.pat = null; } // später: Muster häufiger (10–14 → 6–8 Reihen)
   } else {
     const easy = g.rows < 5;
@@ -907,7 +909,7 @@ function spawnRow(z) {
   // Buchstabe H-E-L-D: nur in normalen Reihen, über einer Barriere (springen) oder in einer freien Spur
   let letterOver = -1;
   if (!P && !bossRow && !roofRow && g.letters < 4 && !g.heroQ && --g.letterIn <= 0 && !g.items.some(i => i.type === 'letter')) {
-    g.letterIn = 8 + Math.floor(Math.random() * 4);
+    g.letterIn = 6 + Math.floor(Math.random() * 4);
     const ch = HELD[g.letters];
     if (bLane >= 0 && Math.random() < 0.5) { letterOver = bLane; game.items.push({ type: 'letter', ch, lane: bLane, z: z + 0.25, y: 2.2 }); }
     else if (free.length) { const lane = pickOf(free); game.items.push({ type: 'letter', ch, lane, z: z + 2, y: 1.3 }); }
@@ -1215,8 +1217,8 @@ function update(dt) {
       else { g.coins += g.pu.double > 0 ? 2 : 1; mEvent('coins', g.pu.double > 0 ? 2 : 1); }
       if (g.power <= 0) g.energy = Math.min(100, g.energy + 2 * upgMul('energy'));
       burst(ix, it.y, 1.2, '#ffd84a', 4);
-      g.combo++; g.comboT = h.id === 'volt' ? 2.4 : 1.6; g.maxCombo = Math.max(g.maxCombo, g.combo); sfx.coin(g.combo); mEvent('combo', g.combo);
-      if (g.combo % 10 === 0) { const cb = Math.min(100, g.combo * 5); g.bonus += cb; toast(`KOMBO x${g.combo}  +${cb}`, '#ffd84a'); }
+      g.combo++; g.comboT = h.id === 'volt' ? 2.0 : 1.6; g.maxCombo = Math.max(g.maxCombo, g.combo); sfx.coin(g.combo); mEvent('combo', g.combo);
+      if (g.combo % 10 === 0) { const cb = Math.min(50, g.combo * 5); g.bonus += cb; toast(`KOMBO x${g.combo}  +${cb}`, '#ffd84a'); }
     } else if (it.type === 'letter') {
       g.letters = Math.min(4, g.letters + 1); burst(ix, it.y, 1.2, '#ffe9a8', 10); sfx.letter(g.letters);
       if (g.letters >= 4) { g.helds++; g.heroQ = true; g.bonus += 250; mEvent('held', 1); toast('H-E-L-D  HELDENLAUF!  +250', '#ffd84a'); }
