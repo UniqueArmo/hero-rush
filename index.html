@@ -338,6 +338,7 @@ const MISSION_POOL = [
   { type: 'score', targets: [1500, 4000, 8000], text: n => `Erreiche ${n} Punkte in einem Lauf` },
   { type: 'near', targets: [5, 10, 20], text: n => `Weiche ${n}-mal haarscharf aus`, add: true },
   { type: 'crates', targets: [5, 10], text: n => `Rolle durch ${n} Kistenstapel`, add: true },
+  { type: 'held', targets: [1, 3], text: n => `Sammle ${n}-mal alle Buchstaben H-E-L-D`, add: true },
 ];
 let mdone = storedNum('mdone');
 let missions = store.get('missions', []);
@@ -474,6 +475,7 @@ const sfx = (() => {
     pickup() { [660, 880, 1175].forEach((f, i) => tone(f, 0.12, 'triangle', 0.25, null, i * 0.07)); },
     bump() { tone(160, 0.22, 'square', 0.22, 70); },
     crash() { noise(0.5, 0.35); tone(180, 0.6, 'sawtooth', 0.22, 40); },
+    letter(n = 1) { tone(660 * Math.pow(2, (n - 1) * 4 / 12), 0.18, 'triangle', 0.22, null); tone(990 * Math.pow(2, (n - 1) * 4 / 12), 0.22, 'sine', 0.14, null, 0.06); },
     crate() { noise(0.12, 0.16); tone(220, 0.12, 'triangle', 0.18, 140); },
     unlock() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.15, 'triangle', 0.25, null, i * 0.09)); },
   };
@@ -518,6 +520,7 @@ function newGame() {
     pu: { magnet: 0, double: 0, boots: 0, jet: 0 },
     spawnAcc: 0, rows: 0, nextGap: 24, combo: 0, comboT: 0, bonus: 0, mult: scoreMult(), revives: 0, bankedCoins: 0, banked: false, cleanFrom: 0, onRoof: false, lastFree: [0, 1, 2], shake: 0,
     pat: null, patIn: 1 + Math.floor(Math.random() * 4), breathQ: false, zoneRow: undefined, near: 0, nearToastT: 0, armor: hero.id === 'bastion' ? 1 : 0, maxCombo: 0, maxClean: 0, statDist: 0, counted: false,
+    letters: 0, helds: 0, letterIn: 10 + Math.floor(Math.random() * 4), heroQ: false, // H-E-L-D: gesammelte Buchstaben (0–4) im laufenden Durchgang
     power: 0, shield: 0, invuln: 0, bumpGrace: 0, stumble: 0, flash: 0,
     villain: 1.0, // 0 = nah, 1 = weg
     dead: false, deadT: 0
@@ -542,7 +545,8 @@ function addBuildingPair(z, list) {
 
 // ---------- Spawning ----------
 // Streckenmuster: Slalom, Dachlauf, Rolle–Sprung–Rolle; Verschnaufstrecke bei jedem Viertelwechsel
-const PAT_LEN = { slalom: 3, roof: 1, rsr: 3, breath: 5 };
+const PAT_LEN = { slalom: 3, roof: 1, rsr: 3, breath: 5, hero: 10 };
+const HELD = ['H', 'E', 'L', 'D'];
 const pickOf = a => a[Math.floor(Math.random() * a.length)];
 function startPattern(prevFree) {
   const g = game;
@@ -571,6 +575,7 @@ function spawnRow(z) {
   if (g.zoneRow === undefined) g.zoneRow = zone;
   else if (zone !== g.zoneRow) { g.zoneRow = zone; g.breathQ = true; }
   if (!g.pat && g.breathQ) { g.breathQ = false; g.pat = { id: 'breath', step: 0 }; }
+  if (!g.pat && g.heroQ) { g.heroQ = false; g.pat = { id: 'hero', step: 0 }; } // Heldenlauf: freie Strecke mit Münzen auf allen Spuren
   if (!g.pat && g.rows >= 12 && --g.patIn <= 0) startPattern(prevFree);
 
   let types, roofRow = false, noRamp = false, coinLane = null, arc = true, extras = true, onlyLane = null;
@@ -579,6 +584,7 @@ function spawnRow(z) {
     const st = P.step;
     types = ['none', 'none', 'none'];
     if (P.id === 'breath') { coinLane = [1, 0, 1, 2, 1][st]; arc = false; extras = false; }
+    else if (P.id === 'hero') { coinLane = -2; arc = false; extras = false; }
     else if (P.id === 'slalom') {
       types[P.seq[st]] = 'bus'; noRamp = true;
       coinLane = st < 2 ? [0, 1, 2].find(l => l !== P.seq[st] && l !== P.seq[st + 1]) : pickOf([0, 1, 2].filter(l => l !== P.seq[st]));
@@ -590,7 +596,8 @@ function spawnRow(z) {
       coinLane = -1; arc = st === 1; onlyLane = P.F;
     }
     P.step++;
-    if (P.step >= PAT_LEN[P.id]) { if (P.id !== 'breath') g.patIn = Math.round(10 - 4 * df) + Math.floor(Math.random() * (5 - 2 * df)); g.pat = null; } // später: Muster häufiger (10–14 → 6–8 Reihen)
+    if (P.step >= PAT_LEN[P.id] && P.id === 'hero') { g.letters = 0; g.letterIn = 8 + Math.floor(Math.random() * 4); }
+    if (P.step >= PAT_LEN[P.id]) { if (P.id !== 'breath' && P.id !== 'hero') g.patIn = Math.round(10 - 4 * df) + Math.floor(Math.random() * (5 - 2 * df)); g.pat = null; } // später: Muster häufiger (10–14 → 6–8 Reihen)
   } else {
     const easy = g.rows < 5;
     types = [];
@@ -634,14 +641,24 @@ function spawnRow(z) {
 
   // Münzen
   const free = onlyLane !== null ? [onlyLane] : types.map((t, i) => t === 'none' ? i : -1).filter(i => i >= 0);
-  if (coinLane !== null) {
+  if (coinLane === -2) { for (let l = 0; l < 3; l++) for (let k = 0; k < 6; k++) game.items.push({ type: 'coin', lane: l, z: z - 4 + k * 2.4, y: 0.9 }); }
+  else if (coinLane !== null) {
     if (coinLane >= 0) for (let k = 0; k < 6; k++) game.items.push({ type: 'coin', lane: coinLane, z: z - 4 + k * 2.4, y: 0.9 });
   } else if (free.length && Math.random() < 0.75) {
     const lane = free[Math.floor(Math.random() * free.length)];
     for (let k = 0; k < 6; k++) game.items.push({ type: 'coin', lane, z: z - 4 + k * 2.4, y: 0.9 });
   }
   const bLane = types.indexOf('barrier');
-  if (arc && bLane >= 0 && (P && P.id === 'rsr' || Math.random() < 0.5)) {
+  // Buchstabe H-E-L-D: nur in normalen Reihen, über einer Barriere (springen) oder in einer freien Spur
+  let letterOver = -1;
+  if (!P && !roofRow && g.letters < 4 && !g.heroQ && --g.letterIn <= 0 && !g.items.some(i => i.type === 'letter')) {
+    g.letterIn = 8 + Math.floor(Math.random() * 4);
+    const ch = HELD[g.letters];
+    if (bLane >= 0 && Math.random() < 0.5) { letterOver = bLane; game.items.push({ type: 'letter', ch, lane: bLane, z: z + 0.25, y: 2.2 }); }
+    else if (free.length) { const lane = pickOf(free); game.items.push({ type: 'letter', ch, lane, z: z + 2, y: 1.3 }); }
+    else g.letterIn = 1;
+  }
+  if (arc && bLane >= 0 && bLane !== letterOver && (P && P.id === 'rsr' || Math.random() < 0.5)) {
     for (let k = -2; k <= 2; k++) game.items.push({ type: 'coin', lane: bLane, z: z + k * 1.8, y: 1.2 + (1 - (k * k) / 4) * 1.3 });
   }
   if (extras && free.length && Math.random() < 0.14) {
@@ -928,6 +945,10 @@ function update(dt) {
       burst(ix, it.y, 1.2, '#ffd84a', 4);
       g.combo++; g.comboT = h.id === 'volt' ? 2.4 : 1.6; g.maxCombo = Math.max(g.maxCombo, g.combo); sfx.coin(g.combo); mEvent('combo', g.combo);
       if (g.combo % 10 === 0) { const cb = Math.min(100, g.combo * 5); g.bonus += cb; toast(`KOMBO x${g.combo}  +${cb}`, '#ffd84a'); }
+    } else if (it.type === 'letter') {
+      g.letters = Math.min(4, g.letters + 1); burst(ix, it.y, 1.2, '#ffe9a8', 10); sfx.letter(g.letters);
+      if (g.letters >= 4) { g.helds++; g.heroQ = true; g.bonus += 250; mEvent('held', 1); toast('H-E-L-D  HELDENLAUF!  +250', '#ffd84a'); }
+      else toast('BUCHSTABE ' + HELD.slice(0, g.letters).join(' ') + ' ' + '_ '.repeat(4 - g.letters).trim(), '#ffe9a8');
     } else if (it.type === 'pu') {
       const pu = POWERUPS[it.kind];
       g.pu[it.kind] = pu.time * upgMul('pickup'); mEvent('pickups', 1);
@@ -1449,12 +1470,24 @@ function puIconMat(kind) {
   }
   return puIconMats[kind];
 }
+const letterMats = {};
+function letterMat(ch) {
+  if (!letterMats[ch]) letterMats[ch] = new THREE.SpriteMaterial({ transparent: true, depthWrite: false, map: canvasTex(128, 128, (c) => {
+    c.fillStyle = '#1a1c3a'; c.beginPath(); c.arc(64, 64, 58, 0, Math.PI * 2); c.fill();
+    c.lineWidth = 8; c.strokeStyle = '#ffd84a'; c.stroke();
+    c.fillStyle = '#ffd84a'; c.font = 'bold 80px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(ch, 64, 68);
+  }) });
+  return letterMats[ch];
+}
 function makeItem(it) {
   if (it.type === 'coin') return mesh(G_COIN, coinMat, 0, 0, 0, 1, 1, 1, false);
   const g = new THREE.Group();
   if (it.type === 'orb') {
     g.add(mesh(G_ORB, basic('#dffaff'), 0, 0, 0, 1, 1, 1, false));
     g.add(glow('#3fc8ff', 2.4, 0.9));
+  } else if (it.type === 'letter') { // Platzhalter Buchstabe H-E-L-D – Feinschliff Welt-Agent
+    g.add(glow('#ffd84a', 2.6, 0.7));
+    const sp = new THREE.Sprite(letterMat(it.ch)); sp.scale.set(1.3, 1.3, 1); g.add(sp);
   } else {
     const col = POWERUPS[it.kind].color;
     g.add(mesh(G_PU, mat('#151838', { m: 0.6, r: 0.3 }), 0, 0, 0, 1, 1, 1, false));
@@ -1470,6 +1503,8 @@ function placeItem(it, m, t) {
     m.position.set(x, it.y, -it.z);
     m.rotation.y = t * 5 + it.z * 0.35;
     const s = it.mag ? 1 - it.mag.t * 0.45 : 1; m.scale.set(s, s, s);
+  } else if (it.type === 'letter') {
+    m.position.set(x, it.y + Math.sin(t * 2 + it.z) * 0.08, -it.z);
   } else if (it.type === 'orb') {
     m.position.set(x, it.y + Math.sin(t * 4 + it.z) * 0.12, -it.z);
     const s = 1 + Math.sin(t * 8) * 0.1; m.scale.set(s, s, s);
