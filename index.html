@@ -335,6 +335,7 @@ const MISSION_POOL = [
   { type: 'combo', targets: [20, 40], text: n => `Erreiche eine Münz-Kombo von ${n}` },
   { type: 'clean', targets: [600, 1200], text: n => `Laufe ${n} m ohne zu stolpern` },
   { type: 'score', targets: [1500, 4000, 8000], text: n => `Erreiche ${n} Punkte in einem Lauf` },
+  { type: 'near', targets: [5, 10, 20], text: n => `Weiche ${n}-mal haarscharf aus`, add: true },
 ];
 let mdone = storedNum('mdone');
 let missions = store.get('missions', []);
@@ -393,6 +394,7 @@ const upgMul = id => 1 + upgLvl(id) * UPGRADES.find(u => u.id === id).step;
 const GFX_LABEL = { auto: 'Auto', 2: 'Hoch', 1: 'Mittel', 0: 'Niedrig' };
 let gfxMode = String(store.get('gfx', 'auto')); if (!Object.prototype.hasOwnProperty.call(GFX_LABEL, gfxMode)) gfxMode = 'auto';
 let gfxAuto = store.get('gfxAuto', 2); if (![0, 1, 2].includes(gfxAuto)) gfxAuto = 2;
+if (gfxAuto < 2) { gfxAuto++; store.set('gfxAuto', gfxAuto); } // beim Start eine Stufe höher erneut probieren
 const gfxLevel = () => gfxMode === 'auto' ? gfxAuto : Number(gfxMode);
 
 // ---------- Sound (synthetisch erzeugt, keine Dateien nötig) ----------
@@ -488,10 +490,11 @@ function newGame() {
   const hero = HEROES.find(h => h.id === selected);
   game = {
     hero, t: 0, dist: 0, speed: 20, coins: 0, energy: 0,
-    p: { lane: 1, x: 0, y: 0, vy: 0, slide: 0, slideQueued: false, onGround: true, jumpBuf: 0, coyote: 0 },
+    p: { lane: 1, x: 0, y: 0, vy: 0, slide: 0, slideQueued: false, onGround: true, jumpBuf: 0, coyote: 0, tJump: -9, tSlide: -9, tLane: -9, fromLane: 1 },
     obs: [], items: [], parts: [], blds: [], rings: [],
     pu: { magnet: 0, double: 0, boots: 0, jet: 0 },
     spawnAcc: 0, rows: 0, nextGap: 24, combo: 0, comboT: 0, bonus: 0, mult: scoreMult(), revives: 0, bankedCoins: 0, banked: false, cleanFrom: 0, onRoof: false, lastFree: [0, 1, 2], shake: 0,
+    pat: null, patIn: 1 + Math.floor(Math.random() * 4), breathQ: false, zoneRow: undefined, near: 0, nearToastT: 0,
     power: 0, shield: 0, invuln: 0, bumpGrace: 0, stumble: 0, flash: 0,
     villain: 1.0, // 0 = nah, 1 = weg
     dead: false, deadT: 0
@@ -515,51 +518,104 @@ function addBuildingPair(z, list) {
 }
 
 // ---------- Spawning ----------
-function spawnRow(z) {
-  game.rows++;
-  const easy = game.rows < 5;
-  const types = [];
-  for (let i = 0; i < 3; i++) {
-    const r = Math.random();
-    let t = 'none';
-    if (r < 0.22) t = 'barrier'; else if (r < 0.37) t = 'bar'; else if (r < 0.58) t = 'bus';
-    types.push(t);
+// Streckenmuster: Slalom, Dachlauf, Rolle–Sprung–Rolle; Verschnaufstrecke bei jedem Viertelwechsel
+const PAT_LEN = { slalom: 3, roof: 1, rsr: 3, breath: 5 };
+const pickOf = a => a[Math.floor(Math.random() * a.length)];
+function startPattern(prevFree) {
+  const g = game;
+  const ids = g.rows >= 20 ? ['slalom', 'roof', 'rsr'] : ['slalom', 'rsr'];
+  const P = { id: pickOf(ids), step: 0 };
+  if (P.id === 'slalom') {
+    const okA = prevFree.some(l => l !== 0), okB = prevFree.some(l => l !== 2);
+    P.seq = okA && (!okB || Math.random() < 0.5) ? [0, 1, 2] : [2, 1, 0];
+  } else {
+    P.F = pickOf(prevFree); // diese Spur bleibt im ganzen Muster frei
+    const others = [0, 1, 2].filter(l => l !== P.F);
+    P.R = pickOf(others); P.B = others.find(l => l !== P.R);
   }
-  if (easy) { const keep = Math.floor(Math.random() * 3); for (let i = 0; i < 3; i++) if (i !== keep) types[i] = 'none'; }
-  // Mindestens eine Spur ohne Bus
-  if (types.every(t => t === 'bus')) types[Math.floor(Math.random() * 3)] = 'none';
-  if (types.filter(t => t === 'bus').length === 2 && Math.random() < 0.5) types[types.indexOf('bus')] = 'none';
-  // Fairness: eine Spur, die in der letzten Reihe frei war, bleibt auch jetzt frei
-  const prevFree = game.lastFree || [0, 1, 2];
-  if (!prevFree.some(l => types[l] === 'none')) types[prevFree[Math.floor(Math.random() * prevFree.length)]] = 'none';
-  game.lastFree = types.map((t, i) => t === 'none' ? i : -1).filter(i => i >= 0);
-  // Abstand zur nächsten Reihe: mind. 0,8 s Reaktionszeit, nach einem Bus erst hinter dessen Ende
-  const react = Math.max(18, game.speed * 0.8);
-  game.nextGap = (types.includes('bus') ? 12 : 0) + react;
+  g.pat = P;
+}
+function spawnRow(z) {
+  const g = game;
+  g.rows++;
+  const prevFree = g.lastFree || [0, 1, 2];
+  const react = Math.max(18, g.speed * 0.8);
+  // Viertelwechsel → Verschnaufstrecke vormerken (startet, sobald kein Muster läuft)
+  const zone = Math.floor((g.dist + z) / ZONE_LEN);
+  if (g.zoneRow === undefined) g.zoneRow = zone;
+  else if (zone !== g.zoneRow) { g.zoneRow = zone; g.breathQ = true; }
+  if (!g.pat && g.breathQ) { g.breathQ = false; g.pat = { id: 'breath', step: 0 }; }
+  if (!g.pat && g.rows >= 12 && --g.patIn <= 0) startPattern(prevFree);
 
-  types.forEach((t, lane) => {
-    if (t === 'barrier') game.obs.push({ type: t, lane, z, len: 0.5, h: 1.05 });
-    if (t === 'bar') game.obs.push({ type: t, lane, z, len: 0.4, y0: 1.45, h: 2.3 });
+  let types, roofRow = false, noRamp = false, coinLane = null, arc = true, extras = true, onlyLane = null;
+  const P = g.pat;
+  if (P) {
+    const st = P.step;
+    types = ['none', 'none', 'none'];
+    if (P.id === 'breath') { coinLane = [1, 0, 1, 2, 1][st]; arc = false; extras = false; }
+    else if (P.id === 'slalom') {
+      types[P.seq[st]] = 'bus'; noRamp = true;
+      coinLane = st < 2 ? [0, 1, 2].find(l => l !== P.seq[st] && l !== P.seq[st + 1]) : pickOf([0, 1, 2].filter(l => l !== P.seq[st]));
+    } else if (P.id === 'roof') {
+      roofRow = true; types[P.R] = 'bus'; types[P.B] = 'barrier'; coinLane = -1; arc = false; onlyLane = P.F;
+    } else { // rsr
+      const t = ['bar', 'barrier', 'bar'][st];
+      for (let l = 0; l < 3; l++) if (l !== P.F) types[l] = t;
+      coinLane = -1; arc = st === 1; onlyLane = P.F;
+    }
+    P.step++;
+    if (P.step >= PAT_LEN[P.id]) { if (P.id !== 'breath') g.patIn = 10 + Math.floor(Math.random() * 5); g.pat = null; }
+  } else {
+    const easy = g.rows < 5;
+    types = [];
+    for (let i = 0; i < 3; i++) {
+      const r = Math.random();
+      let t = 'none';
+      if (r < 0.22) t = 'barrier'; else if (r < 0.37) t = 'bar'; else if (r < 0.58) t = 'bus';
+      types.push(t);
+    }
+    if (easy) { const keep = Math.floor(Math.random() * 3); for (let i = 0; i < 3; i++) if (i !== keep) types[i] = 'none'; }
+    // Mindestens eine Spur ohne Bus
+    if (types.every(t => t === 'bus')) types[Math.floor(Math.random() * 3)] = 'none';
+    if (types.filter(t => t === 'bus').length === 2 && Math.random() < 0.5) types[types.indexOf('bus')] = 'none';
+  }
+  // Fairness (auch als Sicherheitsnetz für Muster): eine Spur, die in der letzten Reihe frei war, bleibt frei
+  if (!prevFree.some(l => types[l] === 'none')) { types[pickOf(prevFree)] = 'none'; roofRow = false; }
+  g.lastFree = types.map((t, i) => t === 'none' ? i : -1).filter(i => i >= 0);
+  // Abstand zur nächsten Reihe: mind. 0,8 s Reaktionszeit, nach einem Bus erst hinter dessen Ende
+  g.nextGap = (roofRow ? 36 : types.includes('bus') ? 12 : 0) + react;
+
+  if (roofRow) { // Dachlauf: Rampe + drei Busse am Stück, Münzen oben, Barriere daneben
+    const hue = [48, 200, 350][Math.floor(Math.random() * 3)];
+    g.obs.push({ type: 'ramp', lane: P.R, z: z - 4, len: 4, h: 3.1 });
+    for (let k = 0; k < 3; k++) g.obs.push({ type: 'bus', lane: P.R, z: z + k * 12, len: 12, h: 3.1, hue });
+    for (let k = 0; k < 16; k++) g.items.push({ type: 'coin', lane: P.R, z: z + 1.5 + k * 2.2, y: 4.0 });
+    g.obs.push({ type: 'barrier', lane: P.B, z: z + 12, len: 0.5, h: 1.05 });
+  } else types.forEach((t, lane) => {
+    if (t === 'barrier') g.obs.push({ type: t, lane, z, len: 0.5, h: 1.05 });
+    if (t === 'bar') g.obs.push({ type: t, lane, z, len: 0.4, y0: 1.45, h: 2.3 });
     if (t === 'bus') {
-      game.obs.push({ type: t, lane, z, len: 12, h: 3.1, hue: [48, 200, 350][Math.floor(Math.random()*3)] });
-      if (game.rows > 5 && Math.random() < 0.4) { // Rampe aufs Dach + Münzen oben
-        game.obs.push({ type: 'ramp', lane, z: z - 4, len: 4, h: 3.1 });
-        for (let k = 0; k < 5; k++) game.items.push({ type: 'coin', lane, z: z + 1.5 + k * 2.2, y: 4.0 });
+      g.obs.push({ type: t, lane, z, len: 12, h: 3.1, hue: [48, 200, 350][Math.floor(Math.random()*3)] });
+      if (!noRamp && g.rows > 5 && Math.random() < 0.4) { // Rampe aufs Dach + Münzen oben
+        g.obs.push({ type: 'ramp', lane, z: z - 4, len: 4, h: 3.1 });
+        for (let k = 0; k < 5; k++) g.items.push({ type: 'coin', lane, z: z + 1.5 + k * 2.2, y: 4.0 });
       }
     }
   });
 
   // Münzen
-  const free = types.map((t, i) => t === 'none' ? i : -1).filter(i => i >= 0);
-  if (free.length && Math.random() < 0.75) {
+  const free = onlyLane !== null ? [onlyLane] : types.map((t, i) => t === 'none' ? i : -1).filter(i => i >= 0);
+  if (coinLane !== null) {
+    if (coinLane >= 0) for (let k = 0; k < 6; k++) game.items.push({ type: 'coin', lane: coinLane, z: z - 4 + k * 2.4, y: 0.9 });
+  } else if (free.length && Math.random() < 0.75) {
     const lane = free[Math.floor(Math.random() * free.length)];
     for (let k = 0; k < 6; k++) game.items.push({ type: 'coin', lane, z: z - 4 + k * 2.4, y: 0.9 });
   }
   const bLane = types.indexOf('barrier');
-  if (bLane >= 0 && Math.random() < 0.5) {
+  if (arc && bLane >= 0 && (P && P.id === 'rsr' || Math.random() < 0.5)) {
     for (let k = -2; k <= 2; k++) game.items.push({ type: 'coin', lane: bLane, z: z + k * 1.8, y: 1.2 + (1 - (k * k) / 4) * 1.3 });
   }
-  if (free.length && Math.random() < 0.14) {
+  if (extras && free.length && Math.random() < 0.14) {
     const lane = free[Math.floor(Math.random() * free.length)];
     game.items.push({ type: 'orb', lane, z: z + 6, y: 1.2 });
   }
@@ -584,6 +640,7 @@ function move(dir) {
     const yAhead = p.onGround ? p.y : p.y + Math.min(0, p.vy) * 0.12 - 0.25;
     const blocked = !flying && game.obs.some(o => o.type === 'bus' && o.lane === target && o.z < 0.6 && o.z + o.len > -0.6 && yAhead < o.h - 0.3);
     if (blocked) { bump(); return; }
+    p.fromLane = p.lane; p.tLane = game.t;
     p.lane = target;
   } else if (dir === 'up') {
     const flying = game.pu.jet > 0 || game.power > 0 && game.hero.power === 'swing';
@@ -595,12 +652,13 @@ function move(dir) {
     if (p.slide > 0 || p.slideQueued) return;
     if (!p.onGround) { p.vy = -24; p.slideQueued = true; } // in der Luft: schnell runter, dann ducken
     else p.slide = SLIDE_TIME;
+    p.tSlide = game.t;
     sfx.slide(); mEvent('rolls', 1);
   }
 }
 function jump() { // normaler, vorgemerkter und Kojoten-Sprung nutzen denselben Code
   const p = game.p;
-  p.vy = game.pu.boots > 0 ? 15.5 : JUMP_V; p.onGround = false; p.slide = 0; p.slideQueued = false; p.jumpBuf = 0; p.coyote = 0;
+  p.vy = game.pu.boots > 0 ? 15.5 : JUMP_V; p.onGround = false; p.slide = 0; p.slideQueued = false; p.jumpBuf = 0; p.coyote = 0; p.tJump = game.t;
   sfx.jump(); mEvent('jumps', 1);
 }
 function bump() {
@@ -760,6 +818,28 @@ function update(dt) {
   // Kollision Hindernisse
   const curLane = Math.round(p.x / LANE_W) + 1;
   const pTop = p.y + (p.slide > 0 ? 0.8 : 1.8);
+
+  // Haarscharf: im letzten Moment ausgewichen → kleine Belohnung (ändert keine Kollision)
+  g.nearToastT = Math.max(0, g.nearToastT - dt);
+  for (const o of g.obs) {
+    if (o.gone || o.type === 'ramp') continue;
+    if (!o.nm && o.z <= 0.45) { // Vorderkante erreicht den Helden: Zustand einmal merken
+      o.nm = true;
+      const ok = g.invuln <= 0 && !swinging && !dashing && g.pu.jet <= 0 && !(g.power > 0 && h.power !== 'shield') && !g.onRoof;
+      if (ok) {
+        if (o.type === 'barrier') o.nc = o.lane === curLane && g.t - p.tJump <= 0.28;
+        else if (o.type === 'bar') o.nc = o.lane === curLane && p.slide > 0 && g.t - p.tSlide <= 0.22;
+        else if (o.type === 'bus') o.nc = o.lane === p.fromLane && curLane !== o.lane && g.t - p.tLane <= 0.30;
+      }
+    }
+    if (o.nc && o.z + o.len < -0.45) { // vollständig passiert, ohne zu sterben
+      o.nc = false;
+      g.bonus += 25; g.near++;
+      if (g.power <= 0) g.energy = Math.min(100, g.energy + 4 * upgMul('energy'));
+      mEvent('near', 1);
+      if (g.nearToastT <= 0) { g.nearToastT = 4; sfx.orb(); toast('HAARSCHARF  +25', '#7fe6ff'); }
+    }
+  }
   for (const o of g.obs) {
     if (o.lane !== curLane || o.z > 0.45 || o.z + o.len < -0.45) continue;
     let hit = false;
@@ -2030,7 +2110,7 @@ function loop(now) {
   const rawDt = (now - last) / 1000;
   const dt = Math.min(0.05, rawDt); last = now;
   // Auto-Grafik: bei dauerhaft unter ~27 Bildern/s eine Stufe herunterschalten
-  if (state === 'play' && game && !game.dead && gfxMode === 'auto' && gfxAuto > 0 && rawDt < 0.5) {
+  if (state === 'play' && game && !game.dead && game.t > 3 && gfxMode === 'auto' && gfxAuto > 0 && rawDt < 0.5) { // Ladezeit am Laufbeginn nicht werten
     slowT = rawDt > 1 / 27 ? slowT + rawDt : Math.max(0, slowT - rawDt * 2);
     if (slowT > 2) { slowT = 0; gfxAuto--; store.set('gfxAuto', gfxAuto); applyGfx(); toast('GRAFIK ANGEPASST', '#ffffff'); }
   }
