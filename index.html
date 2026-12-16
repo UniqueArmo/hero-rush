@@ -1495,6 +1495,37 @@ function glow(color, scale, opacity = 1) {
   return s;
 }
 
+// Selbst erzeugte kleine Umgebungs-Map (PMREM aus einer Mini-Szene: Verlaufshimmel + helle Flächen) für Glanz auf Metall/Helmen.
+// Einmalig beim Start erzeugt. Nutzung: material.envMap = heroEnv; material.envMapIntensity = 0.2 (Stoff) … 1.1 (Metall)
+const heroEnv = (() => {
+  const es = new THREE.Scene();
+  const sky = canvasTex(8, 256, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, 0, h);
+    [[0, '#dfe8ff'], [0.3, '#9aa6d8'], [0.47, '#f3c4b0'], [0.53, '#6a5a80'], [0.7, '#2a2438'], [1, '#121018']].forEach(([s, col]) => g.addColorStop(s, col));
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+  });
+  const geos = [new THREE.SphereGeometry(10, 24, 12), new THREE.PlaneGeometry(1, 1)];
+  es.add(new THREE.Mesh(geos[0], new THREE.MeshBasicMaterial({ map: sky, side: THREE.BackSide })));
+  const panel = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5, 5.4) });   // helle Flächen = Glanzlichter
+  for (const [x, y, z, sx, sy] of [[-5, 6, 5, 4, 1.6], [6, 3, 2, 1.2, 5], [0, 9, 0, 7, 1], [-3, 2, -7, 3, 2]]) {
+    const m = new THREE.Mesh(geos[1], panel); m.position.set(x, y, z); m.scale.set(sx, sy, 1); m.lookAt(0, 0, 0); es.add(m);
+  }
+  const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromScene(es, 0.02);
+  pm.dispose(); geos.forEach(g => g.dispose()); sky.dispose();
+  return rt.texture;
+})();
+// Randlicht (Fresnel), z. B. in Heldenfarbe: hebt die Silhouette vor dem Hintergrund ab. Nutzung: addRim(material, '#19d3c5', 0.2)
+function addRim(m, col, k) {
+  const u = { value: new THREE.Color(col).multiplyScalar(k) };
+  m.onBeforeCompile = sh => {
+    sh.uniforms.rimCol = u;
+    sh.fragmentShader = 'uniform vec3 rimCol;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n{ float fr = 1.0 - abs(dot(normal, normalize(vViewPosition))); totalEmissiveRadiance += rimCol * (fr * fr * fr); }');
+  };
+  m.customProgramCacheKey = () => 'heroRim';
+  return m;
+}
+
 // --- Himmel, Sonne, Sterne, Skyline ---
 const skyCanvas = document.createElement('canvas'); skyCanvas.width = 4; skyCanvas.height = 512;
 const skyCtx = skyCanvas.getContext('2d');
