@@ -1590,9 +1590,6 @@ const trailTex = (() => {
   }
   x.putImageData(d, 0, 0); return new THREE.CanvasTexture(c);
 })();
-const trail = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 5).rotateX(-Math.PI / 2).translate(0, 0, 2.7),
-  new THREE.MeshBasicMaterial({ map: trailTex, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false }));
-scene.add(trail);
 
 // --- Strecke ---
 const TRACK_LEN = 260;
@@ -2479,21 +2476,81 @@ function poseHero(H, t, st) {
   H.body.position.z = -c * Math.sin(ang);
 }
 
-// Spieler-Effekte
+// Spieler-Effekte (ruhig: keine Zufalls-Zappelei, langsame Bewegungen, weiches Ein- und Ausblenden)
 let heroModel = null;
-const shieldMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1.25, 2), new THREE.MeshBasicMaterial({ color: '#8affb8', transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false }));
-const shieldWire = new THREE.Mesh(shieldMesh.geometry, new THREE.MeshBasicMaterial({ color: '#8affb8', wireframe: true, transparent: true, opacity: 0.25, depthWrite: false }));
-shieldMesh.add(shieldWire); scene.add(shieldMesh);
-const magnetRing = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.05, 8, 48).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff4d6d', transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }));
-scene.add(magnetRing);
-const bootGlow = [glow('#4dff88', 1.2, 0.9), glow('#4dff88', 1.2, 0.9)]; bootGlow.forEach(b => scene.add(b));
-const dashGlow = glow('#19d3c5', 4, 0.6); scene.add(dashGlow);
-const jetGlow = [glow('#ff9a3a', 1.5, 0.95), glow('#ff9a3a', 1.5, 0.95)]; jetGlow.forEach(j => scene.add(j));
-const threadMat = new THREE.LineBasicMaterial({ color: '#ffd27a' });
-const threads = [0, 1].map(() => {
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-  const l = new THREE.Line(geo, threadMat); l.frustumCulled = false; scene.add(l); return l;
+const fxFade = { shield: 0, magnet: 0, boots: 0, jet: 0, dash: 0, swing: 0 };
+// Schild: Blase mit Fresnel-Rand (Mitte fast durchsichtig, Rand leuchtet), langsam wandernde feine Bänder
+const shieldMat = new THREE.ShaderMaterial({
+  uniforms: { uCol: { value: new THREE.Color('#8affb8') }, uOp: { value: 0 }, uT: { value: 0 } },
+  vertexShader: 'varying vec3 vN; varying vec3 vV; varying vec3 vP; void main(){ vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }',
+  fragmentShader: 'uniform vec3 uCol; uniform float uOp; uniform float uT; varying vec3 vN; varying vec3 vV; varying vec3 vP;' +
+    'void main(){ float fr = 1.0 - abs(dot(normalize(vN), normalize(vV))); float band = smoothstep(0.94, 1.0, abs(sin(vP.y * 7.0 - uT * 0.8))) * 0.18;' +
+    ' float a = (0.04 + pow(fr, 2.6) * 0.85 + band * (0.3 + fr)) * uOp; gl_FragColor = vec4(uCol * (0.6 + fr), a); }',
+  transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
 });
+const shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(1.25, 32, 20), shieldMat); shieldMesh.scale.set(1, 1.12, 1); shieldMesh.renderOrder = 3; scene.add(shieldMesh);
+// Magnet: Bodenring aus Segmenten, dreht sich langsam um die Füße
+const magnetRing = new THREE.Mesh(new THREE.RingGeometry(0.82, 1.08, 56).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
+  map: canvasTex(256, 256, (c, w) => {
+    const r = w / 2; c.translate(r, r);
+    const g = c.createRadialGradient(0, 0, r * 0.74, 0, 0, r); g.addColorStop(0, 'rgba(255,77,109,0)'); g.addColorStop(0.45, 'rgba(255,77,109,.55)'); g.addColorStop(1, 'rgba(255,77,109,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(0, 0, r, 0, 7); c.arc(0, 0, r * 0.74, 0, 7, true); c.fill();
+    c.lineCap = 'round'; c.lineWidth = r * 0.07;
+    for (let i = 0; i < 8; i++) { c.strokeStyle = i % 2 ? '#ffffff' : '#ff4d6d'; c.beginPath(); c.arc(0, 0, r * 0.87, i / 8 * Math.PI * 2 + 0.12, (i + 1) / 8 * Math.PI * 2 - 0.12); c.stroke(); }
+  }), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+magnetRing.renderOrder = 2; scene.add(magnetRing);
+const bootGlow = [glow('#4dff88', 1.0, 0.75), glow('#4dff88', 1.0, 0.75)]; bootGlow.forEach(b => scene.add(b));
+const dashGlow = glow('#19d3c5', 4, 0.6); scene.add(dashGlow);
+// Jetpack: kleines Rückengerät mit zwei Düsen und ruhigen Flammenkegeln
+const jetPack = new THREE.Group(); scene.add(jetPack); jetPack.visible = false;
+{
+  const jm = mat('#c8ced8', { m: 0.8, r: 0.3 }); jm.envMap = heroEnv; jm.envMapIntensity = 1;
+  const jd = mat('#3a3f46', { m: 0.7, r: 0.35 }); jd.envMap = heroEnv;
+  const tank = new THREE.CylinderGeometry(0.11, 0.11, 0.5, 16), cap = new THREE.SphereGeometry(0.11, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), noz = new THREE.CylinderGeometry(0.075, 0.1, 0.12, 14);
+  for (const s of [-1, 1]) {
+    jetPack.add(mesh(tank, jm, s * 0.14, 1.3, 0.34, 1, 1, 1, false), mesh(cap, jm, s * 0.14, 1.55, 0.34, 1, 1, 1, false), mesh(noz, jd, s * 0.14, 0.99, 0.34, 1, 1, 1, false));
+  }
+  jetPack.add(mesh(G_BOX, jd, 0, 1.32, 0.3, 0.2, 0.3, 0.06, false));
+}
+const flameMat = new THREE.MeshBasicMaterial({ map: canvasTex(16, 64, (c, w, h) => {
+  const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, 'rgba(255,250,220,1)'); g.addColorStop(0.3, 'rgba(255,190,80,.9)'); g.addColorStop(0.7, 'rgba(255,110,40,.45)'); g.addColorStop(1, 'rgba(255,80,30,0)');
+  c.fillStyle = g; c.fillRect(0, 0, w, h);
+}), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const G_FLAME = new THREE.ConeGeometry(0.085, 0.62, 14, 1, true).rotateX(Math.PI).translate(0, -0.31, 0);
+const jetFlames = [-1, 1].map(s => { const f = mesh(G_FLAME, flameMat, s * 0.14, 0.93, 0.34, 1, 1, 1, false); jetPack.add(f); return f; });
+const jetGlow = [glow('#ff9a3a', 1.1, 0.8), glow('#ff9a3a', 1.1, 0.8)]; jetGlow.forEach((j, i) => { j.position.set(i ? 0.14 : -0.14, 0.78, 0.34); jetPack.add(j); });
+// Schwung-Fäden: leuchtende dünne Stränge mit weichem Schein statt 1-Pixel-Linien
+const G_THREAD = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0);
+const threadMat = new THREE.MeshBasicMaterial({ color: '#ffe2a0', transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+const threadHalo = new THREE.MeshBasicMaterial({ color: '#ffb84a', transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false });
+const threads = [0, 1].map(() => {
+  const g = new THREE.Group(); g.add(new THREE.Mesh(G_THREAD, threadMat), new THREE.Mesh(G_THREAD, threadHalo));
+  g.children[0].scale.set(0.022, 1, 0.022); g.children[1].scale.set(0.09, 1, 0.09); g.visible = false; scene.add(g); return g;
+});
+const _tUp = new THREE.Vector3(0, 1, 0), _tA = new THREE.Vector3(), _tB = new THREE.Vector3();
+// Lichtspur: Band, das den vergangenen Positionen folgt (biegt sich bei Spurwechsel und Sprung weich mit)
+const TRAIL_N = 14, TRAIL_H = 96;
+const trailHist = { d: new Float32Array(TRAIL_H), x: new Float32Array(TRAIL_H), y: new Float32Array(TRAIL_H), n: 0, i: 0, last: -1 };
+const trailGeo = (() => {
+  const g = new THREE.BufferGeometry(), pos = new Float32Array((TRAIL_N + 1) * 2 * 3), uv = new Float32Array((TRAIL_N + 1) * 2 * 2), idx = [];
+  for (let j = 0; j <= TRAIL_N; j++) { uv.set([0, 1 - j / TRAIL_N, 1, 1 - j / TRAIL_N], j * 4); if (j < TRAIL_N) { const a = j * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); return g;
+})();
+function trailAt(d, out) {   // Position des Helden, als er bei Strecke d war
+  const H = trailHist;
+  for (let k = 0; k < H.n; k++) {
+    const i = (H.i - 1 - k + TRAIL_H) % TRAIL_H;
+    if (H.d[i] <= d || k === H.n - 1) {
+      const j = (i + 1) % TRAIL_H;
+      if (k > 0 && H.d[j] > H.d[i]) { const f = Math.min(1, Math.max(0, (d - H.d[i]) / (H.d[j] - H.d[i]))); out.x = H.x[i] + (H.x[j] - H.x[i]) * f; out.y = H.y[i] + (H.y[j] - H.y[i]) * f; }
+      else { out.x = H.x[i]; out.y = H.y[i]; }
+      return;
+    }
+  }
+}
+const _tp = { x: 0, y: 0 };
+const trail = new THREE.Mesh(trailGeo, new THREE.MeshBasicMaterial({ map: trailTex, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+trail.frustumCulled = false; scene.add(trail);
 
 // Partikel
 const MAX_PARTS = 500;
@@ -2698,30 +2755,48 @@ function render(dt) {
   const swinging = game && game.power > 0 && game.hero.power === 'swing';
   poseHero(heroModel, t, { idle: !game || game.dead, air: game && !p.onGround, slide: game && p.slide > 0 && p.onGround, roll: game ? 1 - p.slide / SLIDE_TIME : 0, swing: swinging });
 
-  // Effekte am Helden
-  shieldMesh.visible = !!(game && game.shield > 0 && !game.dead);
-  if (shieldMesh.visible) { shieldMesh.position.set(p.x, p.y + 1.05, 0); shieldMesh.rotation.y = t; shieldMesh.material.opacity = 0.13 + Math.sin(t * 8) * 0.05; }
-  magnetRing.visible = !!(game && game.pu.magnet > 0 && !game.dead);
-  if (magnetRing.visible) { magnetRing.position.set(p.x, p.y + 0.15 + Math.sin(t * 6) * 0.08, 0); const s = 1 + Math.sin(t * 10) * 0.06; magnetRing.scale.set(s, 1, s); }
-  const boots = !!(game && game.pu.boots > 0 && !game.dead);
-  bootGlow.forEach((b, i) => { b.visible = boots; b.position.set(p.x + (i ? 0.15 : -0.15), p.y + 0.1, 0.1); });
-  trail.visible = !!(game && !game.dead);
-  if (trail.visible) {
-    const dsh = game.power > 0 && game.hero.power === 'dash';
-    trail.position.set(p.x, p.y + 0.06, 0); trail.material.color.set(game.hero.color);
-    trail.material.opacity = dsh ? 0.9 : 0.38; trail.scale.set(dsh ? 1.5 : 1, 1, dsh ? 1.8 : 0.8 + game.speed / 44);
-  }
-  const jetOn = !!(game && game.pu.jet > 0 && !game.dead);
-  jetGlow.forEach((j, i) => { j.visible = jetOn; j.position.set(p.x + (i ? 0.2 : -0.2), p.y + 0.75 + Math.random() * 0.1, 0.35); });
-  dashGlow.visible = !!(game && game.power > 0 && game.hero.power === 'dash' && !game.dead);
-  if (dashGlow.visible) { dashGlow.position.set(p.x, p.y + 1.1, 0.8); dashGlow.scale.setScalar(4 + Math.sin(t * 20) * 0.6); }
-  threads.forEach((l, i) => {
-    l.visible = !!swinging;
-    if (!swinging) return;
-    const s = i ? 1 : -1, a = l.geometry.attributes.position;
-    a.setXYZ(0, p.x + s * 0.45, p.y + 2.1, 0);
-    a.setXYZ(1, p.x + s * (1.6 + Math.sin(t * 3 + i) * 0.5), p.y + 14, -9);
+  // Effekte am Helden (weich ein-/ausblenden, keine schnellen Pulse)
+  const alive = !!(game && !game.dead), fe = Math.min(1, dt * 6), root = heroModel.root;
+  const fade = (k, on) => (fxFade[k] += ((on ? 1 : 0) - fxFade[k]) * fe);
+  const shF = fade('shield', alive && game.shield > 0) * (alive ? Math.min(1, game.shield / 0.8) : 0);
+  shieldMesh.visible = shF > 0.01;
+  if (shieldMesh.visible) { shieldMesh.position.set(p.x, p.y + 1.1, 0); shieldMesh.rotation.y = t * 0.3; shieldMat.uniforms.uOp.value = shF; shieldMat.uniforms.uT.value = t; }
+  const mgF = fade('magnet', alive && game.pu.magnet > 0) * (alive ? Math.min(1, game.pu.magnet / 0.8) : 0);
+  magnetRing.visible = mgF > 0.01;
+  if (magnetRing.visible) { magnetRing.position.set(p.x, p.y + 0.07, 0); magnetRing.rotation.y = -t * 0.9; magnetRing.material.opacity = 0.85 * mgF; const s = 0.85 + 0.15 * mgF; magnetRing.scale.set(s, 1, s); }
+  const bF = fade('boots', alive && game.pu.boots > 0);
+  bootGlow.forEach((b, i) => { b.visible = bF > 0.01; b.material.opacity = 0.75 * bF; b.position.set(p.x + (i ? 0.15 : -0.15), p.y + 0.1, 0.1); });
+  trail.visible = alive;
+  if (alive) {
+    const dsh = game.power > 0 && game.hero.power === 'dash', H = trailHist, d = game.dist;
+    if (d < H.last) H.n = 0;
+    if (d !== H.last || !H.n) { H.d[H.i] = d; H.x[H.i] = p.x; H.y[H.i] = p.y; H.i = (H.i + 1) % TRAIL_H; H.n = Math.min(TRAIL_H, H.n + 1); H.last = d; }
+    const len = dsh ? 9 : 4 + game.speed / 11, w = (dsh ? 1.35 : 0.9) / 2, a = trailGeo.attributes.position;
+    for (let j = 0; j <= TRAIL_N; j++) {
+      const dz = 0.15 + j / TRAIL_N * len; trailAt(d - dz, _tp);
+      if (j === 0) { _tp.x = p.x; _tp.y = p.y; }
+      a.setXYZ(j * 2, _tp.x - w, _tp.y + 0.06, dz); a.setXYZ(j * 2 + 1, _tp.x + w, _tp.y + 0.06, dz);
+    }
     a.needsUpdate = true;
+    trail.material.color.set(game.hero.color); trail.material.opacity += ((dsh ? 0.85 : 0.38) - trail.material.opacity) * fe;
+  } else trailHist.n = 0;
+  const jF = fade('jet', alive && game.pu.jet > 0);
+  jetPack.visible = jF > 0.01;
+  if (jetPack.visible) {
+    jetPack.position.copy(root.position); jetPack.rotation.y = root.rotation.y; jetPack.scale.setScalar(0.6 + 0.4 * jF);
+    jetFlames.forEach((f, i) => { f.scale.set(jF, jF * (1 + 0.06 * Math.sin(t * 7 + i * 2)), jF); });
+  }
+  const dF = fade('dash', alive && game.power > 0 && game.hero.power === 'dash');
+  dashGlow.visible = dF > 0.01;
+  if (dashGlow.visible) { dashGlow.position.set(p.x, p.y + 1.1, 0.8); dashGlow.scale.setScalar(4); dashGlow.material.opacity = 0.6 * dF; }
+  const sF = fade('swing', alive && swinging);
+  threads.forEach((g, i) => {
+    g.visible = sF > 0.01;
+    if (!g.visible) return;
+    const s = i ? 1 : -1;
+    _tA.set(p.x + s * 0.45, p.y + 2.1, 0); _tB.set(p.x + s * (1.7 + Math.sin(t * 1.1 + i * 2) * 0.25), p.y + 14, -9);
+    _tB.sub(_tA); const L = _tB.length() * sF;
+    g.position.copy(_tA); g.quaternion.setFromUnitVectors(_tUp, _tB.normalize()); g.scale.set(1, L, 1);
   });
 
   // Dr. Krake: taucht beim Stolpern seitlich hinter dem Helden auf, packt beim Erwischen zu, im Bosskampf (A6) frei platziert
