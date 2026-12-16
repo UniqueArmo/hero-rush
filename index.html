@@ -692,7 +692,7 @@ function newGame() {
     spawnAcc: 0, rows: 0, nextGap: 24, combo: 0, comboT: 0, bonus: 0, mult: scoreMult(), revives: 0, bankedCoins: 0, banked: false, cleanFrom: 0, onRoof: false, lastFree: [0, 1, 2], shake: 0,
     pat: null, patIn: 1 + Math.floor(Math.random() * 4), breathQ: false, zoneRow: undefined, near: 0, nearToastT: 0, armor: hero.id === 'bastion' ? 1 : 0, maxCombo: 0, maxClean: 0, statDist: 0, counted: false,
     dare: null, gateZone: -1, dares: 0, // Mutprobe: { left: Meter, pot: Münzen im Topf }
-    world: 0, marks: [], markPos: 150, // Weltreise: aktueller Welt-Index, Wahrzeichen {world, wi, k, z, x, side}, nächste Wahrzeichen-Position (m)
+    world: 0, marks: [], markPos: 150, deco: [], // deco: reine Optik-Hinweise ohne Kollision, z. B. {kind:'gap', lane, z, len, w} // Weltreise: aktueller Welt-Index, Wahrzeichen {world, wi, k, z, x, side}, nächste Wahrzeichen-Position (m)
     boss: null, bossAt: 2000, bossQ: false, bossRows: 0, krakes: 0, // Krake-Begegnung (Daten siehe updateBoss)
     letters: 0, helds: 0, letterIn: 8 + Math.floor(Math.random() * 3), heroQ: false, // H-E-L-D: gesammelte Buchstaben (0–4) im laufenden Durchgang
     power: 0, shield: 0, invuln: 0, bumpGrace: 0, stumble: 0, flash: 0,
@@ -772,6 +772,8 @@ const WORLDS = [
     pal: PAL(['#000000', '#050208', '#1a0a10', '#ff8a3a', '#3a1a10', '#000000'], '#1a0a10', '#ffc8a0', '#ffd8b0', '#ffb070', '#ff7a2a'),
     style: STY(0.20, 0.18, 0.20, 0.40, 0.40, 1.3, 1.3, 1.3, 0.7) },        // mehr Muster
 ];
+// grav: Schwerkraft-Faktor im Lauf (Weltraum 0,9 → Sprung 2,30 m statt 2,07 m, Luftzeit 0,80 s statt 0,72 s; bleibt unter Kistenhöhe 2,35)
+for (const w of WORLDS) w.grav = { orbit: 0.9, weltall: 0.9, loch: 0.9 }[w.id] || 1;
 const WORLD_FADE = 100; // Übergang in den letzten 100 m vor der nächsten Welt
 function worldIndex(dist) { let i = 0; while (i + 1 < WORLDS.length && dist >= WORLDS[i + 1].from) i++; return i; }
 const _wa = { i: 0, w: WORLDS[0], into: 0, fade: 0 }; // wiederverwendet (keine Allokation je Bild) – Werte sofort lesen
@@ -828,7 +830,7 @@ function spawnRow(z) {
   const sty = WORLDS[zone].style;
   if (!bossRow && !g.pat && g.rows >= 12 && --g.patIn <= 0) startPattern(prevFree, sty);
 
-  let types, roofRow = false, noRamp = false, coinLane = null, arc = true, extras = true, onlyLane = null;
+  let arcGate = -1, types, roofRow = false, noRamp = false, coinLane = null, arc = true, extras = true, onlyLane = null;
   const P = bossRow ? null : g.pat;
   if (bossRow) { // keine Hindernisse, keine Power-ups; Münzen und jede 4. Reihe eine Energiekugel
     types = ['none', 'none', 'none']; coinLane = [1, 0, 1, 2][g.bossRows % 4]; arc = false; extras = false;
@@ -838,7 +840,10 @@ function spawnRow(z) {
     types = ['none', 'none', 'none'];
     if (P.id === 'breath') {
       coinLane = [1, 0, 1, 2, 1][st]; arc = false; extras = false;
-      if (st === 2 && g.zoneRow >= 1 && !g.dare && g.gateZone !== g.zoneRow) { g.gateZone = g.zoneRow; g.items.push({ type: 'gate', lane: pickOf([0, 2]), z: z + 4, y: 0 }); } // Mutprobe-Tor auf einer Seitenspur
+      if (st === 2 && g.zoneRow >= 1 && !g.dare && g.gateZone !== g.zoneRow) { // Mutprobe-Tor auf einer Seitenspur + Ankunfts-Münzbogen hindurch
+        const gl = pickOf([0, 2]); g.gateZone = g.zoneRow; g.items.push({ type: 'gate', lane: gl, z: z + 4, y: 0 });
+        coinLane = null; arcGate = gl;
+      }
     }
     else if (P.id === 'hero') { coinLane = -2; arc = false; extras = false; }
     else if (P.id === 'slalom') {
@@ -885,6 +890,7 @@ function spawnRow(z) {
     g.obs.push({ type: 'barrier', lane: P.B, z: z + 12, len: 0.5, h: 1.05 });
   } else types.forEach((t, lane) => {
     if (t === 'barrier') g.obs.push({ type: t, lane, z, len: 0.5, h: 1.05 });
+    if (t === 'barrier' && WORLDS[zone].id === 'meer' && Math.random() < 0.3) g.deco.push({ kind: 'gap', lane, z: z - 1.2, len: 2.9, w: zone }); // Steg-Lücke unter der Barriere: nur Optik
     if (t === 'crate') g.obs.push({ type: t, lane, z, len: 1.0, h: 2.4 });
     if (t === 'bar') g.obs.push({ type: t, lane, z, len: 0.4, y0: 1.45, h: 2.3 });
     if (t === 'bus') {
@@ -898,7 +904,14 @@ function spawnRow(z) {
 
   // Münzen
   const free = onlyLane !== null ? [onlyLane] : types.map((t, i) => t === 'none' ? i : -1).filter(i => i >= 0);
-  if (coinLane === -2) { for (let l = 0; l < 3; l++) for (let k = 0; k < 6; k++) game.items.push({ type: 'coin', lane: l, z: z - 4 + k * 2.4, y: 0.9 }); }
+  if (arcGate >= 0) { // ruhiger Bogen: aus der Mitte seitlich hinüber und durch das Tor (Münz 6 liegt im Tor)
+    // Querversatz in Spurbreiten: die mittleren Münzen (0,5) sind aus beiden Spuren erreichbar → großzügiges Wechselfenster
+    const AX = [0, 0, 0.16, 0.5, 0.5, 0.84, 1, 1, 1], AY = [0, 0.1, 0.25, 0.35, 0.35, 0.25, 0.1, 0, 0];
+    for (let k = 0; k < 9; k++) {
+      const x = laneX(1) + (laneX(arcGate) - laneX(1)) * AX[k];
+      game.items.push({ type: 'coin', lane: AX[k] < 0.5 ? 1 : arcGate, x, z: z - 8 + k * 2, y: 0.9 + AY[k] });
+    }
+  } else if (coinLane === -2) { for (let l = 0; l < 3; l++) for (let k = 0; k < 6; k++) game.items.push({ type: 'coin', lane: l, z: z - 4 + k * 2.4, y: 0.9 }); }
   else if (coinLane !== null) {
     if (coinLane >= 0) for (let k = 0; k < 6; k++) game.items.push({ type: 'coin', lane: coinLane, z: z - 4 + k * 2.4, y: 0.9 });
   } else if (free.length && Math.random() < 0.75) {
@@ -1109,7 +1122,7 @@ function update(dt) {
     }
     if (p.onGround && p.y > floor + 0.01) { p.onGround = false; p.coyote = 0.10; } // vom Bus heruntergelaufen
     if (!p.onGround) {
-      p.vy -= G * dt; p.y += p.vy * dt;
+      p.vy -= G * WORLDS[g.world].grav * dt; p.y += p.vy * dt; // Weltraum: leicht verringerte Schwerkraft
       if (p.y < rampFloor) p.y = rampFloor; // nie unter die Rampenfläche
       if (p.y <= floor && p.vy <= 0) {
         p.y = floor; p.vy = 0; p.onGround = true; p.dj = false;
@@ -1132,6 +1145,8 @@ function update(dt) {
   // Welt bewegen
   for (const o of g.obs) o.z -= d;
   for (const m of g.marks) m.z -= d;
+  for (const o of g.deco) o.z -= d;
+  if (g.deco.length && g.deco[0].z + g.deco[0].len < CAM_Z) g.deco.shift();
   updateWorld();
   for (const it of g.items) it.z -= d;
   for (const b of g.blds) b.z -= d;
@@ -2509,6 +2524,10 @@ for (let z = -10; z < SPAWN_Z + 40; z += 0) z = addBuildingPair(z, menuView.blds
 // Wahrzeichen (Daten in game.marks, Modell aus makeLandmark; ohne Modell eine leere Gruppe)
 const NO_MARKS = [];
 const makeMark = o => makeLandmark(o.world, o.k) || new THREE.Group();
+// makeDeco(o): Optik ohne Kollision (Hook für Grafik-Welt). Standard: Steg-Lücke als dunkle Wasserfläche knapp über dem Boden.
+const G_GAP = new THREE.PlaneGeometry(1.9, 1).rotateX(-Math.PI / 2), M_GAP = new THREE.MeshBasicMaterial({ color: '#0b2c4a' });
+function makeDeco(o) { const m = new THREE.Mesh(G_GAP, M_GAP); m.scale.z = o.len; return m; }
+function placeDeco(o, m) { m.position.set(laneX(o.lane), 0.035, -(o.z + o.len / 2)); }
 function placeMark(o, m) { m.position.set(o.x, 0, -o.z); }
 function syncList(list, make, place, t) {
   for (const o of list) {
@@ -2546,11 +2565,12 @@ function render(dt) {
   if (!game) { menuView.t += dt; menuView.hero = HEROES.find(h => h.id === selected) || HEROES[0]; }
 
   // Welt-Objekte abgleichen (Meshes, die inzwischen entfernt wurden, neu anlegen)
-  for (const list of [v.blds, v.obs, v.items, v.marks || NO_MARKS]) for (const o of list) if (o._m && o._m.parent !== dyn) o._m = null;
+  for (const list of [v.blds, v.obs, v.items, v.marks || NO_MARKS, v.deco || NO_MARKS]) for (const o of list) if (o._m && o._m.parent !== dyn) o._m = null;
   syncList(v.blds, makeBuilding, placeBuilding, t);
   syncList(v.obs, makeObstacle, placeObstacle, t);
   syncList(v.items, makeItem, placeItem, t);
   syncList(v.marks || NO_MARKS, makeMark, placeMark, t);
+  syncList(v.deco || NO_MARKS, makeDeco, placeDeco, t);
   placeBoss(game);
   for (let i = dyn.children.length - 1; i >= 0; i--) {
     const c = dyn.children[i];
