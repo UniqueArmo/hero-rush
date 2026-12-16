@@ -691,6 +691,7 @@ function newGame() {
     letters: 0, helds: 0, letterIn: 10 + Math.floor(Math.random() * 4), heroQ: false, // H-E-L-D: gesammelte Buchstaben (0–4) im laufenden Durchgang
     power: 0, shield: 0, invuln: 0, bumpGrace: 0, stumble: 0, flash: 0,
     villain: 1.0, // 0 = nah, 1 = weg
+    recDist: stats.bestDist, recPassed: false, // Rekord-Marke: Momentaufnahme beim Start, wandert nicht mit
     dead: false, deadT: 0
   };
   for (let z = -10; z < SPAWN_Z + 40; z += 0) z = addBuildingPair(z);
@@ -1005,6 +1006,7 @@ function update(dt) {
     g.coins += won; if (won) mEvent('coins', won); g.bonus += 100; g.dares++; mEvent('dares', 1);
     toast('MUTPROBE GESCHAFFT  +' + won, '#ffd84a'); sfx.unlock();
   }
+  if (!g.recPassed && g.recDist >= 200 && g.dist >= g.recDist) { g.recPassed = true; toast('NEUE BESTSTRECKE', '#ffd84a'); (sfx.record || sfx.unlock)(); }
 
   // Timer
   const hadPower = g.power > 0;
@@ -1600,6 +1602,50 @@ for (let i = 0; i < 4; i++) {
 }
 function G_LIGHTBALL_S() { return G_LIGHTBALL_S.g || (G_LIGHTBALL_S.g = new THREE.SphereGeometry(0.1, 10, 8)); }
 for (let l = 0; l < 3; l++) scene.add(mesh(G_BOX, basic('#1a1c2c'), laneX(l), 7.0, -TRACK_LEN / 2 + 12, 0.03, 0.03, TRACK_LEN, false));
+
+// Rekord-Marke (goldener Streifen + zwei Schilder) und Meilenstein-Schild alle 500 m
+function drawBoard(t, top, big, col) {
+  const c = t.image.getContext('2d'), w = 256, h = 112;
+  c.clearRect(0, 0, w, h);
+  c.fillStyle = '#141633'; c.beginPath(); c.roundRect(4, 4, w - 8, h - 8, 16); c.fill();
+  c.lineWidth = 5; c.strokeStyle = col; c.stroke();
+  c.fillStyle = col; c.textAlign = 'center'; c.textBaseline = 'middle';
+  if (top) { c.font = 'bold 22px sans-serif'; c.fillText(top, w / 2, 30); c.font = 'bold 46px sans-serif'; c.fillText(big, w / 2, 74); }
+  else { c.font = 'bold 54px sans-serif'; c.fillText(big, w / 2, h / 2 + 2); }
+  t.needsUpdate = true;
+}
+const G_SIGNPOST = mergeGeo([[new THREE.CylinderGeometry(0.06, 0.08, 3.2, 10), 0, 1.6, 0], [new THREE.CylinderGeometry(0.15, 0.18, 0.2, 12), 0, 0.1, 0]]);
+const G_BOARD = roundPlate(-1.3, -0.57, 1.3, 0.57, 0.12, 0.06, 0.02);
+const G_BOARD_FACE = new THREE.PlaneGeometry(2.6, 1.14);
+const recTex = canvasTex(256, 112, () => {}), mileTex = canvasTex(256, 112, () => {});
+const recMark = new THREE.Group(); recMark.visible = false; scene.add(recMark);
+{
+  const strip = new THREE.Mesh(new THREE.PlaneGeometry(TRACK_HALF * 2, 0.6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd84a', transparent: true, opacity: 0.9, depthWrite: false }));
+  strip.position.y = 0.17; recMark.add(strip); // knapp über den Schienen
+  const face = new THREE.MeshBasicMaterial({ map: recTex });
+  for (const sx of [-1, 1]) {
+    const x = sx * (TRACK_HALF + 1.0);
+    recMark.add(mesh(G_SIGNPOST, lampPoleMat, x, 0.18, 0, 1, 1.05, 1, false), mesh(G_BOARD, lampPoleMat, x, 2.9, -0.05, 1, 1, 1, false), mesh(G_BOARD_FACE, face, x, 2.9, 0.035, 1, 1, 1, false));
+  }
+}
+const mileSign = new THREE.Group(); mileSign.visible = false; scene.add(mileSign);
+mileSign.add(mesh(G_SIGNPOST, lampPoleMat, 0, 0, 0, 1, 0.75, 1, false), mesh(G_BOARD, lampPoleMat, 0, 2.2, -0.05, 1, 1, 1, false), mesh(G_BOARD_FACE, new THREE.MeshBasicMaterial({ map: mileTex }), 0, 2.2, 0.03, 1, 1, 1, false));
+let recDrawn = -1, mileDrawn = -1;
+function placeMarks(g) {
+  const show = !!(g && !g.menu && g.recDist >= 200);
+  const rz = show ? g.recDist - g.dist : 999;
+  recMark.visible = show && rz > -6 && rz < 170;
+  if (recMark.visible) {
+    if (recDrawn !== g.recDist) { recDrawn = g.recDist; drawBoard(recTex, 'BESTE STRECKE', g.recDist.toLocaleString('de-DE') + ' m', '#ffd84a'); }
+    recMark.position.z = -rz;
+  }
+  const next = g && !g.menu ? (Math.floor(g.dist / 500) + 1) * 500 : 0, mz = next - (g ? g.dist : 0);
+  mileSign.visible = !!(g && !g.menu) && gfxLevel() > 0 && mz < 170 && !(recMark.visible && Math.abs(next - g.recDist) < 40);
+  if (mileSign.visible) {
+    if (mileDrawn !== next) { mileDrawn = next; drawBoard(mileTex, '', next.toLocaleString('de-DE') + ' m', '#ffffff'); }
+    mileSign.position.set(-(TRACK_HALF + 1.6), 0.18, -mz);
+  }
+}
 
 // --- Gebäude ---
 // Fassaden-Kachel = 4 Achsen × 4 Geschosse (wiederholbar), Fenster mit Rahmen/Sims, beleuchtete Fenster als Leuchtkarte
@@ -2405,6 +2451,7 @@ function render(dt) {
     const { side, i } = tr.userData;
     tr.position.set(side * (TRACK_HALF + 1.5), 0.18, -(3 + i * LAMP_GAP - loff + (side > 0 ? LAMP_GAP / 2 : 0)));
   }
+  placeMarks(game && state !== "menu" ? game : null);
   const goff = dist % GANTRY_GAP;
   gantries.forEach((g, i) => { g.position.z = -(12 + i * GANTRY_GAP - goff); });
 
