@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
 <meta name="claude:search" content="Hero Rush is an endless runner game in the style of a three-lane subway runner, played with swipes or arrow keys. The player picks one of four original superheroes, each with a special power, and dodges barriers, beams and buses while collecting coins. Colourful sunset city with a chasing octopus robot villain.">
-<style>@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}</style>
+<style>@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}} body.calm *,body.calm *::before,body.calm *::after{animation:none!important}</style>
 <style>
   /* ---------- Design-System: Farben, Abstände, Radien, Schrift ---------- */
   :root {
@@ -84,6 +84,44 @@
   .tile small { max-width:100%; font-size:var(--fs-xs); color:var(--muted); font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tile b { max-width:100%; overflow:hidden; text-overflow:ellipsis; }
   .setlist { display:flex; gap:var(--s2); justify-content:center; flex-wrap:wrap; }
+  .linkbtn { display:inline-flex; align-items:center; gap:6px; }
+
+  /* ---------- Einstellungen (eigene Ebene über Menü oder Pause) ---------- */
+  #settings, #dlg { z-index:12; justify-content:flex-end; }
+  #dlg { z-index:13; justify-content:center; }
+  .sect { margin-top:var(--s3); }
+  .sect > .slabel { margin-top:0; }
+  .setrow { display:flex; align-items:center; gap:var(--s3); min-height:52px; padding:6px var(--s3); border-radius:var(--r-md); background:rgba(255,255,255,.06); margin-bottom:6px; }
+  .setrow > span { flex:1; min-width:0; font-weight:800; }
+  .setrow > span small { display:block; color:var(--muted); font-size:var(--fs-xs); font-weight:600; margin-top:2px; line-height:1.35; }
+  .setrow.vol > span { flex:0 0 64px; }
+  .setrow input[type=range] { flex:1 1 auto; min-width:0; }
+  .setrow output { width:48px; white-space:nowrap; text-align:right; color:var(--muted); font-size:var(--fs-sm); font-weight:800; font-variant-numeric:tabular-nums; }
+  .setrow.off input[type=range], .setrow.off output { opacity:.4; }
+  .switch { position:relative; width:52px; height:32px; flex:none; border:0; border-radius:var(--r-pill); background:rgba(255,255,255,.18); padding:0; transition:background .15s; }
+  .switch::after { content:''; position:absolute; top:3px; left:3px; width:26px; height:26px; border-radius:50%; background:#fff; transition:transform .15s; }
+  .switch[aria-checked=true] { background:#3ee07a; }
+  .switch[aria-checked=true]::after { transform:translateX(20px); }
+  input[type=range] { -webkit-appearance:none; appearance:none; height:32px; background:transparent; margin:0; touch-action:pan-x; }
+  input[type=range]::-webkit-slider-runnable-track { height:6px; border-radius:3px; background:linear-gradient(90deg, var(--gold) var(--v,100%), rgba(255,255,255,.16) var(--v,100%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:26px; height:26px; margin-top:-10px; border-radius:50%; background:#fff; border:0; box-shadow:0 1px 3px rgba(0,0,0,.4); }
+  input[type=range]::-moz-range-track { height:6px; border-radius:3px; background:rgba(255,255,255,.16); }
+  input[type=range]::-moz-range-progress { height:6px; border-radius:3px; background:var(--gold); }
+  input[type=range]::-moz-range-thumb { width:26px; height:26px; border-radius:50%; background:#fff; border:0; }
+  .seg { display:flex; padding:3px; gap:3px; border-radius:var(--r-md); background:rgba(255,255,255,.06); }
+  .seg button { flex:1; min-width:0; min-height:44px; border:0; border-radius:var(--r-sm); background:transparent; color:var(--muted); font-size:var(--fs-sm); font-weight:800; padding:0 4px; }
+  .seg button[aria-checked=true] { background:#e9ecff; color:#141838; }
+  .sethelp { margin:6px var(--s1) 0; text-align:left; }
+  .setbtns { display:flex; gap:var(--s2); }
+  .setbtns .btn { flex:1; padding:0 var(--s2); }
+  .btn.danger { background:rgba(255,90,90,.14); color:#ff8a8a; box-shadow:inset 0 0 0 1px rgba(255,90,90,.4); }
+  .btn.danger.solid { background:#ff5a5a; color:#fff; box-shadow:inset 0 -3px 0 rgba(120,0,0,.3); }
+  .dlgbox { width:min(380px, 100%); background:#141840; border-radius:var(--r-lg); box-shadow:inset 0 0 0 1px var(--line); padding:var(--s4); display:flex; flex-direction:column; gap:var(--s3); }
+  .dlgbox h3 { margin:0; font-size:var(--fs-lg); font-weight:900; }
+  .dlgbox p { margin:0; color:var(--muted); font-size:var(--fs-sm); line-height:1.45; }
+  .dlgbox textarea { width:100%; height:96px; resize:none; border:0; border-radius:var(--r-sm); background:rgba(0,0,0,.3); box-shadow:inset 0 0 0 1px var(--line); color:var(--text); font:12px/1.4 ui-monospace, Menlo, monospace; padding:var(--s2); user-select:text; -webkit-user-select:text; touch-action:auto; word-break:break-all; }
+  .dlgbox .dlgmsg { min-height:16px; font-size:var(--fs-xs); font-weight:700; color:var(--gold); }
+  .dlgbox .dlgmsg.err { color:#ff8a8a; }
 
   /* ---------- HUD im Lauf ---------- */
   .hud { position:fixed; top:calc(var(--safe-t) + 8px); left:calc(var(--safe-l) + 12px); right:calc(var(--safe-r) + 12px); display:flex; justify-content:space-between; align-items:flex-start; pointer-events:none; z-index:5; }
@@ -233,6 +271,7 @@
   <symbol id="i-swipe-up" viewBox="0 0 24 24"><path d="M12 20V4M7 9l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-swipe-down" viewBox="0 0 24 24"><path d="M12 4v16M7 15l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-jet" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="6" height="11" rx="2.2" fill="currentColor"/><rect x="13.5" y="3.5" width="6" height="11" rx="2.2" fill="currentColor"/><path d="M5.5 16h4l-2 5.5zM14.5 16h4l-2 5.5z" fill="#ffe14d"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M10.3 3h3.4l.5 2.4 1.7 1 2.3-.8 1.7 2.9-1.8 1.6v2l1.8 1.6-1.7 2.9-2.3-.8-1.7 1-.5 2.4h-3.4l-.5-2.4-1.7-1-2.3.8-1.7-2.9 1.8-1.6v-2L3.8 8.5l1.7-2.9 2.3.8 1.7-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
 </svg>
 <canvas id="gl"></canvas>
 <canvas id="game"></canvas>
@@ -273,7 +312,7 @@
     </div>
     <button class="btn big wide" id="playBtn">Los geht's</button>
     <div class="help">Wischen: Spur wechseln, springen, rollen. Doppeltipp: Superkraft.</div>
-    <div class="setlist"><button class="linkbtn muteRow"></button><button class="linkbtn gfxBtn"></button></div>
+    <div class="setlist"><button class="linkbtn" id="menuSetBtn"><svg class="ic sm"><use href="#i-gear"/></svg>Einstellungen</button></div>
   </div>
 </div>
 
@@ -298,13 +337,49 @@
   </div>
 </div>
 
+<!-- Einstellungen -->
+<div class="screen hidden" id="settings" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <div class="sheet">
+    <div class="sheethead"><h3 id="setTitle">Einstellungen</h3><button class="iconbtn" id="setClose" aria-label="Schließen"><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <div class="sect">
+      <div class="slabel">Ton</div>
+      <div class="setrow"><span>Ton</span><button class="switch" id="setSound" role="switch" aria-label="Ton"></button></div>
+      <div class="setrow vol"><span>Musik</span><input type="range" id="setMusic" min="0" max="100" step="5" aria-label="Musik-Lautstärke"><output id="setMusicV"></output></div>
+      <div class="setrow vol"><span>Effekte</span><input type="range" id="setFx" min="0" max="100" step="5" aria-label="Effekt-Lautstärke"><output id="setFxV"></output></div>
+    </div>
+    <div class="sect">
+      <div class="slabel">Grafik</div>
+      <div class="seg" id="setGfx" role="radiogroup" aria-label="Grafik-Qualität"><button data-g="auto" role="radio">Auto</button><button data-g="2" role="radio">Hoch</button><button data-g="1" role="radio">Mittel</button><button data-g="0" role="radio">Niedrig</button></div>
+      <div class="help sethelp" id="setGfxHelp"></div>
+    </div>
+    <div class="sect">
+      <div class="slabel">Ruhe</div>
+      <div class="setrow"><span>Bewegung reduzieren<small>Kein Wackeln und Zoomen, keine pulsierenden Effekte, sanftere Blitze.</small></span><button class="switch" id="setCalm" role="switch" aria-label="Bewegung reduzieren"></button></div>
+    </div>
+    <div class="sect">
+      <div class="slabel">Hilfe</div>
+      <button class="btn ghost small wide" id="setTut">Tutorial erneut zeigen</button>
+    </div>
+    <div class="sect" id="setSave">
+      <div class="slabel">Spielstand</div>
+      <div class="setbtns"><button class="btn ghost small" id="setExport">Sichern</button><button class="btn ghost small" id="setImport">Wiederherstellen</button></div>
+      <div class="help sethelp">Sichern erzeugt einen Text, den du z. B. in Notizen aufheben kannst.</div>
+      <button class="btn danger small wide" id="setReset" style="margin-top:var(--s3)">Spielstand zurücksetzen</button>
+    </div>
+  </div>
+</div>
+<div class="screen hidden" id="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlgTitle">
+  <div class="dlgbox"><h3 id="dlgTitle"></h3><p id="dlgText"></p><textarea id="dlgArea" class="hidden" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea><div class="dlgmsg" id="dlgMsg"></div>
+    <div class="setbtns"><button class="btn ghost small" id="dlgNo">Abbrechen</button><button class="btn small" id="dlgYes"></button></div></div>
+</div>
+
 <!-- Pause -->
 <div class="screen hidden" id="pause">
   <div class="col">
     <h2 class="title">Pause</h2>
     <button class="btn big wide" id="resumeBtn">Weiter</button>
+    <button class="btn ghost wide" id="pauseSetBtn"><svg class="ic"><use href="#i-gear"/></svg>Einstellungen</button>
     <button class="btn ghost wide" id="quitBtn">Menü</button>
-    <div class="setlist"><button class="linkbtn muteRow"></button><button class="linkbtn gfxBtn"></button></div>
   </div>
 </div>
 
@@ -532,6 +607,8 @@ let gfxMode = String(store.get('gfx', 'auto')); if (!Object.prototype.hasOwnProp
 let gfxAuto = store.get('gfxAuto', 2); if (![0, 1, 2].includes(gfxAuto)) gfxAuto = 2;
 if (gfxAuto < 2) { gfxAuto++; store.set('gfxAuto', gfxAuto); } // beim Start eine Stufe höher erneut probieren
 const gfxLevel = () => gfxMode === 'auto' ? gfxAuto : Number(gfxMode);
+// Bewegung reduzieren (Einstellungen): kein Kamerawackeln, kein Sichtfeld-Zoom, keine pulsierenden Effekte, gedämpfte Blitze
+let calm = store.get('calm', false) === true;
 
 // ---------- Sound (synthetisch erzeugt, keine Dateien nötig) ----------
 const sfx = (() => {
@@ -1454,7 +1531,7 @@ function drawVillain() {
   const k = g.dead ? 0 : g.villain; // 0 = ganz nah
   if (k > 0.97) return;
   const size = Math.min(W, H) * 0.55;
-  const cx = W / 2 + Math.sin(g.t * 2) * 20;
+  const cx = W / 2 + Math.sin(g.t * 2) * (calm ? 0 : 20);
   const top = H - size * 0.55 * (1 - k) - 10;
   // Tentakel
   ctx.strokeStyle = '#3d1f55'; ctx.lineCap = 'round';
@@ -2565,7 +2642,7 @@ function applyGfx() {
   gantries.forEach(g => { g.visible = q >= 1; });
   farBeams.forEach(b => { b.visible = q >= 2; });
   resize3d();
-  document.querySelectorAll('.gfxBtn').forEach(b => { b.textContent = 'Grafik: ' + GFX_LABEL[gfxMode] + (gfxMode === 'auto' ? ` (${GFX_LABEL[gfxAuto]})` : ''); });
+  syncSettings();
 }
 function resize3d() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, [1, 1.35, 1.75][gfxLevel()]));
@@ -2635,9 +2712,9 @@ function render(dt) {
 
   // Effekte am Helden
   shieldMesh.visible = !!(game && game.shield > 0 && !game.dead);
-  if (shieldMesh.visible) { shieldMesh.position.set(p.x, p.y + 1.05, 0); shieldMesh.rotation.y = t; shieldMesh.material.opacity = 0.13 + Math.sin(t * 8) * 0.05; }
+  if (shieldMesh.visible) { shieldMesh.position.set(p.x, p.y + 1.05, 0); shieldMesh.rotation.y = t; shieldMesh.material.opacity = 0.13 + Math.sin(t * 8) * (calm ? 0 : 0.05); }
   magnetRing.visible = !!(game && game.pu.magnet > 0 && !game.dead);
-  if (magnetRing.visible) { magnetRing.position.set(p.x, p.y + 0.15 + Math.sin(t * 6) * 0.08, 0); const s = 1 + Math.sin(t * 10) * 0.06; magnetRing.scale.set(s, 1, s); }
+  if (magnetRing.visible) { magnetRing.position.set(p.x, p.y + 0.15 + Math.sin(t * 6) * (calm ? 0 : 0.08), 0); const s = 1 + Math.sin(t * 10) * (calm ? 0 : 0.06); magnetRing.scale.set(s, 1, s); }
   const boots = !!(game && game.pu.boots > 0 && !game.dead);
   bootGlow.forEach((b, i) => { b.visible = boots; b.position.set(p.x + (i ? 0.15 : -0.15), p.y + 0.1, 0.1); });
   trail.visible = !!(game && !game.dead);
@@ -2649,7 +2726,7 @@ function render(dt) {
   const jetOn = !!(game && game.pu.jet > 0 && !game.dead);
   jetGlow.forEach((j, i) => { j.visible = jetOn; j.position.set(p.x + (i ? 0.2 : -0.2), p.y + 0.75 + Math.random() * 0.1, 0.35); });
   dashGlow.visible = !!(game && game.power > 0 && game.hero.power === 'dash' && !game.dead);
-  if (dashGlow.visible) { dashGlow.position.set(p.x, p.y + 1.1, 0.8); dashGlow.scale.setScalar(4 + Math.sin(t * 20) * 0.6); }
+  if (dashGlow.visible) { dashGlow.position.set(p.x, p.y + 1.1, 0.8); dashGlow.scale.setScalar(4 + Math.sin(t * 20) * (calm ? 0 : 0.6)); }
   threads.forEach((l, i) => {
     l.visible = !!swinging;
     if (!swinging) return;
@@ -2680,9 +2757,9 @@ function render(dt) {
   if (game && state !== 'pause') { game.shake = Math.max(0, (game.shake || 0) - dt); }
   const sh = game ? game.shake || 0 : 0;
   const dashing = game && game.power > 0 && game.hero.power === 'dash';
-  const fovTarget = camera.userData.baseFov + (dashing ? 5 : 0);
+  const fovTarget = camera.userData.baseFov + (dashing && !calm ? 5 : 0);
   if (Math.abs(camera.fov - fovTarget) > 0.05) { camera.fov += (fovTarget - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
-  const wob = sh * 0.35 * Math.sin(t * 45);
+  const wob = calm ? 0 : sh * 0.35 * Math.sin(t * 45);
   camera.position.set(cam.x + wob, cam.y + 0.9 + wob * 0.5, 8.6);
   camera.lookAt(cam.x * 0.9, cam.y - 2.6, -12);
   keyLight.position.set(p.x - 7, 16, 12);
@@ -2700,7 +2777,7 @@ function render(dt) {
   }
   // Tempo-Linien
   const fast = dashing;
-  if (fast && !g.dead) {
+  if (fast && !g.dead && !calm) {
     ctx.strokeStyle = dashing ? 'rgba(160,255,245,.55)' : 'rgba(255,255,255,.22)'; ctx.lineWidth = 2;
     const cnt = 10;
     for (let i = 0; i < cnt; i++) {
@@ -2710,7 +2787,7 @@ function render(dt) {
     }
   }
   drawVillain();
-  if (g.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${Math.min(1, g.flash * 1.5)})`; ctx.fillRect(0, 0, W, H); }
+  if (g.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${Math.min(calm ? 0.3 : 1, g.flash * 1.5)})`; ctx.fillRect(0, 0, W, H); }
   if (dashing) {
     const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(25,211,197,.3)');
@@ -2949,7 +3026,7 @@ const coinHtml = '<span class="coin"></span>';
 const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 function countUp(el, to) {
   cancelAnimationFrame(countUp.raf);
-  if (reduceMotion.matches || to <= 0) { el.textContent = to.toLocaleString('de-DE'); return; }
+  if (reduceMotion.matches || calm || to <= 0) { el.textContent = to.toLocaleString('de-DE'); return; }
   const t0 = performance.now(), dur = 550;
   const step = now => {
     const k = Math.max(0, Math.min(1, (now - t0) / dur)), e = 1 - Math.pow(1 - k, 3);
@@ -3019,12 +3096,6 @@ $('panelBody').addEventListener('click', e => {
   sfx.init(); sfx.unlock(); renderPanel();
 });
 $('reviveBtn').onclick = revive;
-document.querySelectorAll('.gfxBtn').forEach(b => b.addEventListener('click', () => {
-  const order = ['auto', '2', '1', '0'];
-  gfxMode = order[(order.indexOf(gfxMode) + 1) % order.length];
-  if (gfxMode === 'auto') { gfxAuto = 2; store.set('gfxAuto', 2); }
-  store.set('gfx', gfxMode); applyGfx();
-}));
 function updateShowUI() {
   const h = HEROES[showIdx], has = owned.includes(h.id), sel = selected === h.id;
   $('show').style.setProperty('--hc', h.color);
@@ -3086,10 +3157,9 @@ function togglePause() {
 }
 function updateMuteBtn() {
   $('muteBtn').classList.toggle('muted', sfx.muted);
-  document.querySelectorAll('.muteRow').forEach(b => { b.textContent = 'Ton: ' + (sfx.muted ? 'Aus' : 'An'); });
+  syncSettings();
 }
 $('muteBtn').onclick = () => { sfx.init(); sfx.toggle(); updateMuteBtn(); };
-document.querySelectorAll('.muteRow').forEach(b => b.addEventListener('click', $('muteBtn').onclick));
 updateMuteBtn();
 $('playBtn').onclick = startGame;
 $('againBtn').onclick = startGame;
@@ -3103,6 +3173,121 @@ $('powerBtn').addEventListener('click', activatePower);
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (b) b.blur(); });
 glCanvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (state === 'play') togglePause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && (state === 'play' || resumeTimer)) togglePause(); });
+
+// ---------- Einstellungen ----------
+// Eigene Ebene über Menü oder Pause; der Spielzustand bleibt dabei unverändert.
+function volOf(k) { const v = Number(store.get(k, 1)); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; }
+function setOpen() { return !$('settings').classList.contains('hidden'); }
+function syncSettings() {
+  if (typeof $ !== 'function' || !$('settings')) return;
+  document.body.classList.toggle('calm', calm);
+  $('setSound').setAttribute('aria-checked', String(!sfx.muted));
+  for (const [id, k] of [['setMusic', 'vol_music'], ['setFx', 'vol_fx']]) {
+    const v = Math.round(volOf(k) * 100), el = $(id);
+    if (document.activeElement !== el) el.value = v;
+    el.style.setProperty('--v', v + '%'); $(id + 'V').textContent = v + ' %';
+    el.closest('.setrow').classList.toggle('off', sfx.muted);
+  }
+  for (const b of $('setGfx').children) b.setAttribute('aria-checked', String(b.dataset.g === gfxMode));
+  $('setGfxHelp').textContent = gfxMode === 'auto' ? `Auto passt die Qualität an dein Gerät an – zurzeit: ${GFX_LABEL[gfxAuto]}.` : 'Feste Qualität. Bei Ruckeln eine Stufe niedriger wählen.';
+  $('setCalm').setAttribute('aria-checked', String(calm));
+  $('setSave').classList.toggle('hidden', state !== 'menu');
+}
+function openSettings() { syncSettings(); $('settings').classList.remove('hidden'); }
+function closeSettings() { closeDlg(); $('settings').classList.add('hidden'); if (state === 'menu') buildCards(); }
+$('menuSetBtn').onclick = openSettings;
+$('pauseSetBtn').onclick = openSettings;
+$('setClose').onclick = closeSettings;
+$('settings').addEventListener('click', e => { if (e.target === $('settings')) closeSettings(); });
+$('setSound').onclick = () => { sfx.init(); sfx.toggle(); updateMuteBtn(); };
+function volInput(id, key, setter) {
+  const el = $(id);
+  el.addEventListener('input', () => {
+    const v = Math.max(0, Math.min(100, Number(el.value) || 0)) / 100;
+    store.set(key, v); if (typeof sfx[setter] === 'function') sfx[setter](v); // Schnittstelle vom Audio-Bereich
+    syncSettings();
+  });
+  return el;
+}
+volInput('setMusic', 'vol_music', 'setMusicVol');
+volInput('setFx', 'vol_fx', 'setFxVol').addEventListener('change', () => { sfx.init(); sfx.coin(3); }); // Hörprobe
+$('setGfx').addEventListener('click', e => {
+  const b = e.target.closest('[data-g]'); if (!b || b.dataset.g === gfxMode) return;
+  gfxMode = b.dataset.g;
+  if (gfxMode === 'auto') { gfxAuto = 2; store.set('gfxAuto', 2); }
+  store.set('gfx', gfxMode); applyGfx();
+});
+$('setCalm').onclick = () => { calm = !calm; store.set('calm', calm); syncSettings(); };
+$('setTut').onclick = () => {
+  tutStep = 0; tutShown = -1; store.set('tut', 0);
+  $('setTut').textContent = state === 'menu' ? 'Kommt beim nächsten Lauf' : 'Kommt gleich nach dem Weiterlaufen';
+  setTimeout(() => { $('setTut').textContent = 'Tutorial erneut zeigen'; }, 2200);
+};
+// Bestätigungsdialog (eigener, kein confirm())
+let dlgYes = null;
+function openDlg(o) {
+  $('dlgTitle').textContent = o.title; $('dlgText').textContent = o.text;
+  $('dlgYes').textContent = o.yes; $('dlgYes').className = 'btn small' + (o.danger ? ' danger solid' : '');
+  $('dlgNo').textContent = o.no || 'Abbrechen';
+  $('dlgArea').classList.toggle('hidden', o.area == null); $('dlgArea').value = o.area || ''; $('dlgArea').readOnly = !!o.readOnly;
+  $('dlgMsg').textContent = ''; $('dlgMsg').className = 'dlgmsg';
+  dlgYes = o.onYes; $('dlg').classList.remove('hidden');
+}
+function closeDlg() { dlgYes = null; $('dlg').classList.add('hidden'); }
+function dlgMsg(t, err) { $('dlgMsg').textContent = t; $('dlgMsg').className = 'dlgmsg' + (err ? ' err' : ''); }
+$('dlgNo').onclick = closeDlg;
+$('dlgYes').onclick = () => { if (dlgYes) dlgYes(); };
+// Spielstand: alle Schlüssel herorush_* außer technischen Merkern
+const SAVE_SKIP = ['herorush_gfxAuto'];
+function saveKeys() { const ks = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('herorush_') && !SAVE_SKIP.includes(k)) ks.push(k); } } catch (e) {} return ks; }
+function exportSave() {
+  const o = {}; for (const k of saveKeys()) o[k.slice(9)] = localStorage.getItem(k);
+  return 'HR1:' + btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+}
+function parseSave(txt) {
+  const m = String(txt || '').replace(/\s+/g, '').match(/^HR1:([A-Za-z0-9+/=]+)$/);
+  if (!m) return null;
+  try {
+    const o = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    const out = {};
+    for (const k in o) if (Object.prototype.hasOwnProperty.call(o, k)) {
+      if (!/^[A-Za-z0-9_]{1,32}$/.test(k) || typeof o[k] !== 'string' || o[k].length > 20000) return null;
+      JSON.parse(o[k]); out[k] = o[k];
+    }
+    return Object.keys(out).length ? out : null;
+  } catch (e) { return null; }
+}
+function wipeSave() { for (const k of saveKeys()) try { localStorage.removeItem(k); } catch (e) {} try { localStorage.removeItem('herorush_gfxAuto'); } catch (e) {} }
+$('setExport').onclick = () => {
+  const code = exportSave();
+  openDlg({ title: 'Spielstand sichern', text: 'Kopiere diesen Text und heb ihn gut auf. Mit „Wiederherstellen" holst du den Stand später zurück.', area: code, readOnly: true, yes: 'Kopieren', no: 'Fertig',
+    onYes: () => {
+      const a = $('dlgArea'); a.focus(); a.select(); a.setSelectionRange(0, a.value.length);
+      const ok = () => dlgMsg('Kopiert.'), manual = () => dlgMsg('Text ist markiert – bitte selbst kopieren.');
+      try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(ok, () => { try { document.execCommand('copy') ? ok() : manual(); } catch (e) { manual(); } }); else document.execCommand('copy') ? ok() : manual(); } catch (e) { manual(); }
+    } });
+};
+$('setImport').onclick = () => {
+  openDlg({ title: 'Spielstand wiederherstellen', text: 'Füge den gesicherten Text ein. Dein aktueller Spielstand wird dabei ersetzt.', area: '', yes: 'Wiederherstellen', danger: true,
+    onYes: () => {
+      const o = parseSave($('dlgArea').value);
+      if (!o) { dlgMsg('Das ist kein gültiger Spielstand.', true); return; }
+      wipeSave(); for (const k in o) try { localStorage.setItem('herorush_' + k, o[k]); } catch (e) {}
+      location.reload();
+    } });
+};
+$('setReset').onclick = () => {
+  openDlg({ title: 'Spielstand zurücksetzen?', text: 'Münzen, Helden, Upgrades, Missionen, Rekord und Statistik werden gelöscht. Das lässt sich nicht rückgängig machen.', yes: 'Zurücksetzen', danger: true,
+    onYes: () => { wipeSave(); location.reload(); } });
+};
+// Tastatur: solange die Einstellungen offen sind, gehen keine Tasten ans Spiel; Esc schließt
+window.addEventListener('keydown', e => {
+  if (!setOpen()) return;
+  e.stopImmediatePropagation();
+  if (e.key === 'Escape') { if (!$('dlg').classList.contains('hidden')) closeDlg(); else closeSettings(); }
+}, true);
+syncSettings();
 
 // ---------- Loop ----------
 let last = performance.now(), slowT = 0;
