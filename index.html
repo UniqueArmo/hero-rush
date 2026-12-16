@@ -1434,6 +1434,16 @@ const sunGlow = glow('#ff9a5a', 120, 0.75); sunGlow.material.fog = false; sunGlo
   scene.add(im);
 }
 
+// zweite, fernere Skyline-Reihe als Silhouette im Dunst (Farbe folgt dem Viertel, siehe applyTheme)
+const farSkyMat = new THREE.MeshBasicMaterial({ color: '#2a1f4a', fog: false });
+{
+  const n = 56, im = new THREE.InstancedMesh(G_BOX, farSkyMat, n), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    const x = -260 + i * (520 / n) + Math.random() * 4, c = Math.abs(x) < 36, w = 7 + Math.random() * 12, h = c ? 5 + Math.random() * 7 : 22 + Math.random() * 50;
+    im.setMatrixAt(i, m4.compose(v.set(x, h / 2 - 2, -232 - Math.random() * 6), q, sc.set(w, h, w)));
+  }
+  scene.add(im);
+}
 const moon = new THREE.Mesh(new THREE.CircleGeometry(8, 40), basic('#f1ecff', { fog: false })); moon.position.set(-62, 118, -245); scene.add(moon);
 const moonGlow = glow('#b9a8ff', 60, 0.5); moonGlow.material.fog = false; moonGlow.position.set(-62, 118, -240); scene.add(moonGlow);
 
@@ -1474,6 +1484,7 @@ function applyTheme(dist) {
   keyLight.color.copy(mixCol(A.key, B.key, f));
   sunDisc.material.color.copy(mixCol(A.sun, B.sun, f));
   sunGlow.material.color.copy(mixCol(A.glow, B.glow, f));
+  farSkyMat.color.copy(scene.fog.color).lerp(_cb.set('#120c26'), 0.62);
   return zi;
 }
 // Suchscheinwerfer über der fernen Skyline
@@ -1556,11 +1567,22 @@ const G_LAMP = (() => {
     lens: new THREE.CircleGeometry(0.26, 18).rotateX(Math.PI / 2).scale(1, 1, 0.7).translate(-1.05, 4.49, 0),
   };
 })();
+// weiche Lichtkegel am Boden (additive Flächen, keine echten Lichter)
+const poolTex = canvasTex(64, 64, (c) => {
+  const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,.55)'); g.addColorStop(0.5, 'rgba(255,255,255,.22)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+});
+const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, color: '#ffc870', transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+const spillMat = new THREE.MeshBasicMaterial({ map: poolTex, color: '#ffd9a0', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false });
+const G_POOL = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+const lightPools = [];
 const lamps = [];
 for (const side of [-1, 1]) for (let i = 0; i < LAMPS; i++) {
   const g = new THREE.Group();
   g.add(mesh(G_LAMP.pole, lampPoleMat, 0, 0, 0, 1, 1, 1, false), mesh(G_LAMP.lens, lampHeadMat, 0, 0, 0, 1, 1, 1, false));
   const gl = glow('#ffcf7a', 3.0, 0.75); gl.position.set(-1.05, 4.35, 0); g.add(gl);
+  const pool = mesh(G_POOL, poolMat, -0.95, 0.2, 0, 3.4, 1, 4.2, false); pool.renderOrder = 1; g.add(pool); lightPools.push(pool);
   g.scale.x = side;
   g.userData = { side, i };
   scene.add(g); lamps.push(g);
@@ -1779,6 +1801,7 @@ function makeBuilding(b) {
     inner.add(mesh(G_BOX, shopFrameMat, xIn - b.side * 0.09, 1.5, 0, 0.08, 2.4, 0.12, false));
     inner.add(mesh(G_BOX, awningMat(V.sc), xIn - b.side * 0.55, 2.95, 0, 1.0, 0.1, dd + 0.3, false));
     inner.add(mesh(G_BOX, basicC(V.sc), xIn - b.side * 0.08, 3.45, 0, 0.05, 0.36, dd * 0.6, false));
+    if (gfxLevel() >= 1) inner.add(mesh(G_POOL, spillMat, xIn - b.side * 1.1, 0.2, 0, 2.6, 1, dd + 0.8, false)); // Schaufensterlicht auf dem Gehweg
   }
   if (V.sign) { // Leuchtschild quer zur Fassade – von der Strecke aus frontal lesbar
     const y = GF_H + Math.min(V.n * FLOOR_H - 1.6, 2.2), z = d / 2 - 0.9, x = xIn - b.side * 0.62;
@@ -2100,6 +2123,7 @@ const G_LETTER_RING = new THREE.TorusGeometry(0.56, 0.045, 10, 48);
 const letterGold = mat('#ffd84a', { m: 0.7, r: 0.25, e: '#b8860b', ei: 0.55 }), letterFace = mat('#fff4c8', { m: 0.4, r: 0.3, e: '#ffd060', ei: 0.6 });
 const letterDisc = new THREE.MeshBasicMaterial({ color: '#1a1c3a', transparent: true, opacity: 0.55, depthWrite: false });
 const G_LETTER_DISC = new THREE.CircleGeometry(0.54, 40);
+const flameMat = basic('#ffb347', { transparent: true, opacity: 0.85 });
 function makeItem(it) {
   if (it.type === 'coin') return mesh(G_COIN, coinMat, 0, 0, 0, 1, 1, 1, false);
   const g = new THREE.Group();
@@ -2395,6 +2419,7 @@ function applyGfx() {
   const q = gfxLevel();
   keyLight.castShadow = q >= 1;
   trees.forEach(tr => { tr.visible = q >= 1; });
+  lightPools.forEach(pl => { pl.visible = q >= 1; });
   gantries.forEach(g => { g.visible = q >= 1; });
   farBeams.forEach(b => { b.visible = q >= 2; });
   resize3d();
