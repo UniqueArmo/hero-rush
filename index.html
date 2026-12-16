@@ -337,6 +337,7 @@ const MISSION_POOL = [
   { type: 'clean', targets: [600, 1200], text: n => `Laufe ${n} m ohne zu stolpern` },
   { type: 'score', targets: [1500, 4000, 8000], text: n => `Erreiche ${n} Punkte in einem Lauf` },
   { type: 'near', targets: [5, 10, 20], text: n => `Weiche ${n}-mal haarscharf aus`, add: true },
+  { type: 'crates', targets: [5, 10], text: n => `Rolle durch ${n} Kistenstapel`, add: true },
 ];
 let mdone = storedNum('mdone');
 let missions = store.get('missions', []);
@@ -473,6 +474,7 @@ const sfx = (() => {
     pickup() { [660, 880, 1175].forEach((f, i) => tone(f, 0.12, 'triangle', 0.25, null, i * 0.07)); },
     bump() { tone(160, 0.22, 'square', 0.22, 70); },
     crash() { noise(0.5, 0.35); tone(180, 0.6, 'sawtooth', 0.22, 40); },
+    crate() { noise(0.12, 0.16); tone(220, 0.12, 'triangle', 0.18, 140); },
     unlock() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.15, 'triangle', 0.25, null, i * 0.09)); },
   };
 })();
@@ -599,6 +601,8 @@ function spawnRow(z) {
     // Mindestens eine Spur ohne Bus
     if (types.every(t => t === 'bus')) types[Math.floor(Math.random() * 3)] = 'none';
     if (types.filter(t => t === 'bus').length === 2 && Math.random() < 0.5) types[types.indexOf('bus')] = 'none';
+    // Kistenstapel: ab Reihe 10 wird eine Barriere mit 25 % zur Kiste (höchstens eine je Reihe)
+    if (g.rows >= 10) { const bl = types.indexOf('barrier'); if (bl >= 0 && Math.random() < 0.25) types[bl] = 'crate'; }
   }
   // Fairness (auch als Sicherheitsnetz für Muster): eine Spur, die in der letzten Reihe frei war, bleibt frei
   if (!prevFree.some(l => types[l] === 'none')) { types[pickOf(prevFree)] = 'none'; roofRow = false; }
@@ -614,6 +618,7 @@ function spawnRow(z) {
     g.obs.push({ type: 'barrier', lane: P.B, z: z + 12, len: 0.5, h: 1.05 });
   } else types.forEach((t, lane) => {
     if (t === 'barrier') g.obs.push({ type: t, lane, z, len: 0.5, h: 1.05 });
+    if (t === 'crate') g.obs.push({ type: t, lane, z, len: 1.0, h: 2.4 });
     if (t === 'bar') g.obs.push({ type: t, lane, z, len: 0.4, y0: 1.45, h: 2.3 });
     if (t === 'bus') {
       g.obs.push({ type: t, lane, z, len: 12, h: 3.1, hue: [48, 200, 350][Math.floor(Math.random()*3)] });
@@ -816,7 +821,7 @@ function update(dt) {
         p.y = floor; p.vy = 0; p.onGround = true; p.dj = false;
         if (p.ff) { // Donnerlandung
           p.ff = false;
-          if (h.id === 'donar') for (const o of g.obs) if (o.type === 'barrier' && !o.gone && o.lane === p.lane && o.z < 4 && o.z + o.len > -0.45) { smash(o); g.shake = Math.max(g.shake, 0.2); }
+          if (h.id === 'donar') for (const o of g.obs) if ((o.type === 'barrier' || o.type === 'crate') && !o.gone && o.lane === p.lane && o.z < 4 && o.z + o.len > -0.45) { smash(o); g.shake = Math.max(g.shake, 0.2); }
         }
         if (p.jumpBuf > 0) { // vorgemerkter Sprung: im selben Update wieder abspringen
           if (floor > 2.9 && !g.onRoof) mEvent('roofs', 1); // Dachberührung zählt trotzdem
@@ -874,8 +879,19 @@ function update(dt) {
     if (o.type === 'barrier') hit = p.y < o.h - 0.05;
     if (o.type === 'bar') hit = pTop > o.y0 && p.y < o.h;
     if (o.type === 'bus') hit = p.y < o.h - 0.3;
+    if (o.type === 'crate') hit = p.y < o.h - 0.05;
     if (!hit) continue;
+    if (o.type === 'crate' && p.slide > 0) { // durchgerollt: Kiste zerfällt, Münzen und Energie
+      o.gone = true; burst(laneX(o.lane), 1.0, 1.2, '#c98a4a', 16);
+      const n = g.pu.double > 0 ? 10 : 5;
+      g.coins += n; mEvent('coins', n); mEvent('crates', 1);
+      if (g.power <= 0) g.energy = Math.min(100, g.energy + 6 * upgMul('energy'));
+      sfx.crate(); continue;
+    }
     if (g.invuln > 0 || swinging || dashing) { smash(o); continue; }
+    if (o.type === 'crate') { // weich: nur Stolpern (Schild/Panzerung fangen es wie jeden Rempler ab)
+      o.gone = true; burst(laneX(o.lane), 1.0, 1.0, '#c98a4a', 8); bump(); continue;
+    }
     if (g.shield > 0) { g.shield = 0; g.power = 0; g.invuln = 0.6; smash(o); toast('Schild gebrochen!', h.color); continue; }
     die(o.type === 'bus' ? 'Volle Kanne gegen den Bus!' : o.type === 'bar' ? 'Balken übersehen – rutschen!' : 'Über die Barriere springen!', o.type);
     return;
@@ -1353,6 +1369,7 @@ const M = {
   light: basic('#fff6c0'),
   warn: basic('#ff7a1a'),
   dark: mat('#151826', { r: 0.7 }),
+  crate: mat('#b07a3a', { r: 0.8 }),
 };
 const busMats = { 48: mat('#f5b818', { m: 0.3, r: 0.45 }), 200: mat('#2a8be0', { m: 0.3, r: 0.45 }), 350: mat('#e0303f', { m: 0.3, r: 0.45 }) };
 const G_RAMP = new THREE.ExtrudeGeometry(new THREE.Shape().moveTo(0, 0).lineTo(4, 0).lineTo(4, 3.1).lineTo(0, 0), { depth: 2, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-1, 0, 0);
@@ -1406,6 +1423,8 @@ function makeObstacle(o) {
       const arch = mesh(G_ARCH, M.dark, s * 1.006, 0.46, zz, 1, 1, 1, false); arch.rotation.y = s * Math.PI / 2; g.add(arch);
       g.add(mesh(G_WHEEL, M.tire, s * 0.9, 0.46, zz, 1, 1, 1, false));
     }
+  } else if (o.type === 'crate') { // Platzhalter Kistenstapel (2 × 2 Würfel) – Feinschliff Welt-Agent
+    for (const yy of [0.6, 1.8]) for (const s of [-0.5, 0.5]) g.add(mesh(G_BOX, M.crate, s, yy, 0, 0.95, 1.15, 0.95));
   }
   return g;
 }
