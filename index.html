@@ -1862,7 +1862,7 @@ const G_SIGN = planarUV(roundPlate(-0.36, -1.35, 0.36, 1.35, 0.1, 0.08, 0.03), -
 const G_SIGN_ARM = mergeGeo([[G_BOX, 0, 1.2, 0, 0, 0, 0, 0.9, 0.06, 0.06], [G_BOX, 0, -1.2, 0, 0, 0, 0, 0.9, 0.06, 0.06]]);
 function makeBuilding(b) {
   if (b.vis === undefined) {
-    const di = (((Math.floor(((game || menuView).dist + b.z) / ZONE_LEN)) % 3) + 3) % 3, D = DISTRICTS[di];
+    const di = worldIndex(Math.max(0, (game || menuView).dist + b.z)) % 3, D = DISTRICTS[di];
     b.vis = { di, t: D.types[Math.floor(Math.random() * D.types.length)], col: D.cols[Math.floor(Math.random() * D.cols.length)],
       sign: Math.random() < D.sign, word: D.words[Math.floor(Math.random() * D.words.length)], nc: D.neon[Math.floor(Math.random() * D.neon.length)],
       ac: Math.random() < 0.5, shop: Math.random() < 0.7, sc: D.neon[Math.floor(Math.random() * D.neon.length)], tank: Math.random() < 0.35, balc: Math.random() < D.balc,
