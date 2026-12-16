@@ -3316,7 +3316,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && (st
 
 // ---------- Einstellungen ----------
 // Eigene Ebene über Menü oder Pause; der Spielzustand bleibt dabei unverändert.
-function volOf(k) { const v = Number(store.get(k, 1)); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; }
+function volOf(k) { const g = k === 'vol_music' ? sfx.musicVol : sfx.fxVol; const v = Number(g != null ? g : store.get(k, 1)); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; }
 function setOpen() { return !$('settings').classList.contains('hidden'); }
 function syncSettings() {
   if (typeof $ !== 'function' || !$('settings')) return;
@@ -3344,7 +3344,7 @@ function volInput(id, key, setter) {
   const el = $(id);
   el.addEventListener('input', () => {
     const v = Math.max(0, Math.min(100, Number(el.value) || 0)) / 100;
-    store.set(key, v); if (typeof sfx[setter] === 'function') sfx[setter](v); // Schnittstelle vom Audio-Bereich
+    if (typeof sfx[setter] === 'function') sfx[setter](v); else store.set(key, v); // Schnittstelle vom Audio-Bereich (speichert selbst)
     syncSettings();
   });
   return el;
