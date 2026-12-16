@@ -164,6 +164,7 @@
   .showinfo { text-align:center; display:flex; flex-direction:column; align-items:center; gap:var(--s1); }
   .showinfo .arch { font-size:var(--fs-sm); color:var(--muted); font-weight:700; }
   .showinfo h2 { margin:0; font-size:40px; font-weight:900; line-height:1.05; color:var(--hc); }
+  .showinfo p.passive { min-height:0; margin:0 0 var(--s1); font-size:var(--fs-sm); color:var(--muted); }
   .showinfo p { margin:var(--s1) 0; font-size:var(--fs-md); max-width:340px; line-height:1.4; min-height:42px; }
   .dots { display:flex; gap:var(--s2); margin:var(--s1) 0 var(--s3); }
   .dots i { width:8px; height:8px; border-radius:50%; background:rgba(255,255,255,.3); }
@@ -255,7 +256,7 @@
   <div class="showtop"><button class="iconbtn" id="showBack" aria-label="Zurück"><svg class="ic"><use href="#i-back"/></svg></button><div class="pill"><span class="coin"></span><span id="showCoins">0</span></div></div>
   <div class="showmid"><button class="iconbtn big" id="showPrev" aria-label="Vorheriger Held"><svg class="ic"><use href="#i-back"/></svg></button><button class="iconbtn big" id="showNext" aria-label="Nächster Held"><svg class="ic"><use href="#i-next"/></svg></button></div>
   <div class="showinfo">
-    <div class="arch" id="showArch"></div><h2 id="showName"></h2><p id="showDesc"></p>
+    <div class="arch" id="showArch"></div><h2 id="showName"></h2><p id="showDesc"></p><p class="passive" id="showPassive"></p>
     <div class="dots" id="showDots"></div>
     <button class="btn" id="showAct"></button>
     <div class="help" id="showHint"></div>
@@ -299,13 +300,13 @@ import * as THREE from './three.module.min.js';
 // ---------- Helden ----------
 const HEROES = [
   { id:'volt', name:'Volt', arch:'Der Speedster', color:'#19d3c5', cost:0,
-    power:'dash', powerName:'Dash', desc:'Speed-Dash: 3 Sek. superschnell & unverwundbar – bricht durch alles.' },
+    power:'dash', powerName:'Dash', passive:'Windschatten: Deine Münz-Kombo hält 50 % länger.', desc:'Speed-Dash: 3 Sek. superschnell & unverwundbar – bricht durch alles.' },
   { id:'bastion', name:'Bastion', arch:'Der Tech-Anzug', color:'#3ee07a', cost:400,
-    power:'shield', powerName:'Schild', desc:'Energieschild: fängt 8 Sek. lang einen Treffer ab.' },
+    power:'shield', powerName:'Schild', passive:'Panzerung: Der erste Rempler pro Lauf zählt nicht.', desc:'Energieschild: fängt 8 Sek. lang einen Treffer ab.' },
   { id:'weaver', name:'Weaver', arch:'Der Wandkletterer', color:'#ff7a1a', cost:1000,
-    power:'swing', powerName:'Schwung', desc:'Schwingt 4 Sek. an Energiefäden über alle Hindernisse.' },
+    power:'swing', powerName:'Schwung', passive:'Fadensprung: Einmal pro Sprung in der Luft nachspringen.', desc:'Schwingt 4 Sek. an Energiefäden über alle Hindernisse.' },
   { id:'donar', name:'Donar', arch:'Der Donnergott', color:'#6aa8ff', cost:2000,
-    power:'quake', powerName:'Donner', desc:'Schockwelle: räumt alle Hindernisse vor dir weg.' },
+    power:'quake', powerName:'Donner', passive:'Donnerlandung: Schnellfall zertrümmert Barrieren vor dir.', desc:'Schockwelle: räumt alle Hindernisse vor dir weg.' },
 ];
 
 // ---------- Speicher (sicher) ----------
@@ -379,6 +380,26 @@ function mEvent(type, val) {
     }
   }
 }
+// ---------- Statistik ----------
+const STAT_NUM = ['runs', 'totalDist', 'bestDist', 'bestCombo', 'bestClean', 'coinsTotal', 'near'];
+let stats = store.get('stats', {});
+if (!stats || typeof stats !== 'object' || Array.isArray(stats)) stats = {};
+const cleanNum = v => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : 0);
+for (const k of STAT_NUM) stats[k] = cleanNum(stats[k]);
+for (const k of ['byHero', 'causes']) { const o = stats[k]; stats[k] = {}; if (o && typeof o === 'object' && !Array.isArray(o)) for (const j in o) if (Object.prototype.hasOwnProperty.call(o, j)) stats[k][j] = cleanNum(o[j]); }
+function bookStats(g) {
+  if (!g.counted) { g.counted = true; stats.runs++; stats.byHero[g.hero.id] = (stats.byHero[g.hero.id] || 0) + 1; }
+  const d = Math.floor(g.dist);
+  stats.totalDist += d - g.statDist; g.statDist = d;
+  stats.coinsTotal += g.coins - (g.statCoins || 0); g.statCoins = g.coins;
+  stats.near += g.near - (g.statNear || 0); g.statNear = g.near;
+  stats.bestDist = Math.max(stats.bestDist, d);
+  stats.bestCombo = Math.max(stats.bestCombo, g.maxCombo);
+  stats.bestClean = Math.max(stats.bestClean, Math.floor(Math.max(g.maxClean, g.dist - g.cleanFrom)));
+  if (g.dead) stats.causes[g.cause || 'other'] = (stats.causes[g.cause || 'other'] || 0) + 1;
+  store.set('stats', stats);
+}
+
 const UPGRADES = [
   { id: 'power', name: 'Kraft-Dauer', desc: 'Deine Superkraft hält länger', step: 0.12 },
   { id: 'energy', name: 'Energie-Speicher', desc: 'Die Superkraft lädt schneller auf', step: 0.15 },
@@ -490,11 +511,11 @@ function newGame() {
   const hero = HEROES.find(h => h.id === selected);
   game = {
     hero, t: 0, dist: 0, speed: 20, coins: 0, energy: 0,
-    p: { lane: 1, x: 0, y: 0, vy: 0, slide: 0, slideQueued: false, onGround: true, jumpBuf: 0, coyote: 0, tJump: -9, tSlide: -9, tLane: -9, fromLane: 1 },
+    p: { lane: 1, x: 0, y: 0, vy: 0, slide: 0, slideQueued: false, onGround: true, jumpBuf: 0, coyote: 0, dj: false, ff: false, tJump: -9, tSlide: -9, tLane: -9, fromLane: 1 },
     obs: [], items: [], parts: [], blds: [], rings: [],
     pu: { magnet: 0, double: 0, boots: 0, jet: 0 },
     spawnAcc: 0, rows: 0, nextGap: 24, combo: 0, comboT: 0, bonus: 0, mult: scoreMult(), revives: 0, bankedCoins: 0, banked: false, cleanFrom: 0, onRoof: false, lastFree: [0, 1, 2], shake: 0,
-    pat: null, patIn: 1 + Math.floor(Math.random() * 4), breathQ: false, zoneRow: undefined, near: 0, nearToastT: 0,
+    pat: null, patIn: 1 + Math.floor(Math.random() * 4), breathQ: false, zoneRow: undefined, near: 0, nearToastT: 0, armor: hero.id === 'bastion' ? 1 : 0, maxCombo: 0, maxClean: 0, statDist: 0, counted: false,
     power: 0, shield: 0, invuln: 0, bumpGrace: 0, stumble: 0, flash: 0,
     villain: 1.0, // 0 = nah, 1 = weg
     dead: false, deadT: 0
@@ -645,12 +666,13 @@ function move(dir) {
   } else if (dir === 'up') {
     const flying = game.pu.jet > 0 || game.power > 0 && game.hero.power === 'swing';
     if (p.onGround || p.coyote > 0 && !flying) jump(); // Kojoten-Zeit: kurz nach der Dachkante noch abspringen
+    else if (!flying && game.hero.id === 'weaver' && !p.dj) { p.dj = true; p.vy = Math.max(p.vy, 9); p.slideQueued = false; p.ff = false; sfx.jump(); } // Fadensprung
     else if (!flying) { p.jumpBuf = 0.12; p.slideQueued = false; } // Sprungpuffer: Sprung für die Landung vormerken
   } else if (dir === 'down') {
     if (!p.onGround) p.jumpBuf = 0; // die letzte Eingabe gewinnt
     // Ducken hat eine feste Dauer und lässt sich nicht verlängern oder halten
     if (p.slide > 0 || p.slideQueued) return;
-    if (!p.onGround) { p.vy = -24; p.slideQueued = true; } // in der Luft: schnell runter, dann ducken
+    if (!p.onGround) { p.vy = -24; p.slideQueued = true; p.ff = true; } // in der Luft: schnell runter, dann ducken
     else p.slide = SLIDE_TIME;
     p.tSlide = game.t;
     sfx.slide(); mEvent('rolls', 1);
@@ -664,8 +686,10 @@ function jump() { // normaler, vorgemerkter und Kojoten-Sprung nutzen denselben 
 function bump() {
   if (game.invuln > 0 || game.bumpGrace > 0 || game.power > 0 && game.hero.power !== 'shield') return;
   if (game.shield > 0) { game.shield = 0; game.power = 0; game.invuln = 0.6; toast('Schild gebrochen!', game.hero.color); return; }
-  if (game.stumble > 0) { die('Zweimal gestolpert – Dr. Krake hat dich!'); return; }
-  game.stumble = 4; game.bumpGrace = 0.6; game.flash = 0.25; // Schonfrist nur gegen Doppel-Stolpern, zerschlägt keine Hindernisse game.shake = 0.35; game.cleanFrom = game.dist; sfx.bump();
+  if (game.armor > 0) { game.armor = 0; game.bumpGrace = 0.6; sfx.bump(); toast('Panzerung!', game.hero.color); return; } // Bastion: erster Rempler frei
+  if (game.stumble > 0) { die('Zweimal gestolpert – Dr. Krake hat dich!', 'stumble'); return; }
+  game.maxClean = Math.max(game.maxClean, game.dist - game.cleanFrom);
+  game.stumble = 4; game.bumpGrace = 0.6; game.flash = 0.25; game.shake = 0.35; game.cleanFrom = game.dist; sfx.bump(); // Schonfrist nur gegen Doppel-Stolpern
   toast('Achtung!', '#ff5a5a');
 }
 function activatePower() {
@@ -789,7 +813,11 @@ function update(dt) {
       p.vy -= G * dt; p.y += p.vy * dt;
       if (p.y < rampFloor) p.y = rampFloor; // nie unter die Rampenfläche
       if (p.y <= floor && p.vy <= 0) {
-        p.y = floor; p.vy = 0; p.onGround = true;
+        p.y = floor; p.vy = 0; p.onGround = true; p.dj = false;
+        if (p.ff) { // Donnerlandung
+          p.ff = false;
+          if (h.id === 'donar') for (const o of g.obs) if (o.type === 'barrier' && !o.gone && o.lane === p.lane && o.z < 4 && o.z + o.len > -0.45) { smash(o); g.shake = Math.max(g.shake, 0.2); }
+        }
         if (p.jumpBuf > 0) { // vorgemerkter Sprung: im selben Update wieder abspringen
           if (floor > 2.9 && !g.onRoof) mEvent('roofs', 1); // Dachberührung zählt trotzdem
           jump();
@@ -849,7 +877,7 @@ function update(dt) {
     if (!hit) continue;
     if (g.invuln > 0 || swinging || dashing) { smash(o); continue; }
     if (g.shield > 0) { g.shield = 0; g.power = 0; g.invuln = 0.6; smash(o); toast('Schild gebrochen!', h.color); continue; }
-    die(o.type === 'bus' ? 'Volle Kanne gegen den Bus!' : o.type === 'bar' ? 'Balken übersehen – rutschen!' : 'Über die Barriere springen!');
+    die(o.type === 'bus' ? 'Volle Kanne gegen den Bus!' : o.type === 'bar' ? 'Balken übersehen – rutschen!' : 'Über die Barriere springen!', o.type);
     return;
   }
 
@@ -879,7 +907,7 @@ function update(dt) {
       if (g.power <= 0) g.energy = Math.min(100, g.energy + 2 * upgMul('energy'));
       mEvent('coins', g.pu.double > 0 ? 2 : 1);
       burst(ix, it.y, 1.2, '#ffd84a', 4);
-      g.combo++; g.comboT = 1.6; sfx.coin(g.combo); mEvent('combo', g.combo);
+      g.combo++; g.comboT = h.id === 'volt' ? 2.4 : 1.6; g.maxCombo = Math.max(g.maxCombo, g.combo); sfx.coin(g.combo); mEvent('combo', g.combo);
       if (g.combo % 10 === 0) { const cb = Math.min(100, g.combo * 5); g.bonus += cb; toast(`KOMBO x${g.combo}  +${cb}`, '#ffd84a'); }
     } else if (it.type === 'pu') {
       const pu = POWERUPS[it.kind];
@@ -919,12 +947,14 @@ function bankRun() { // Münzen und Rekord genau einmal gutschreiben
   const score = currentScore();
   bank += g.coins - (g.bankedCoins || 0); g.bankedCoins = g.coins; store.set('bank', bank);
   store.set('missions', missions);
+  bookStats(g);
   const isBest = score > best; if (isBest) { best = score; store.set('best', best); }
   return isBest;
 }
-function die(msg) {
+function die(msg, cause) {
   const g = game;
   if (g.dead) return;
+  g.cause = cause || 'other';
   g.dead = true; g.flash = 0.4; g.shake = 0.7;
   sfx.crash(); sfx.stopMusic();
   burst(g.p.x, 1, 0.5, g.hero.color, 24);
@@ -2028,7 +2058,7 @@ function updateShowUI() {
   const h = HEROES[showIdx], has = owned.includes(h.id), sel = selected === h.id;
   $('show').style.setProperty('--hc', h.color);
   $('showCoins').textContent = bank.toLocaleString('de-DE');
-  $('showArch').textContent = h.arch; $('showName').textContent = h.name; $('showDesc').textContent = h.desc;
+  $('showArch').textContent = h.arch; $('showName').textContent = h.name; $('showDesc').textContent = h.desc; $('showPassive').textContent = h.passive;
   $('showDots').innerHTML = HEROES.map((x, i) => `<i class="${i === showIdx ? 'on' : ''}"></i>`).join('');
   const btn = $('showAct');
   btn.className = 'btn' + (has && sel ? ' alt' : '');
