@@ -339,6 +339,7 @@ const MISSION_POOL = [
   { type: 'near', targets: [5, 10, 20], text: n => `Weiche ${n}-mal haarscharf aus`, add: true },
   { type: 'crates', targets: [5, 10], text: n => `Rolle durch ${n} Kistenstapel`, add: true },
   { type: 'held', targets: [1, 3], text: n => `Sammle ${n}-mal alle Buchstaben H-E-L-D`, add: true },
+  { type: 'dares', targets: [1, 3], text: n => `Bestehe ${n} Mutprobe${n > 1 ? 'n' : ''}`, add: true },
 ];
 let mdone = storedNum('mdone');
 let missions = store.get('missions', []);
@@ -453,7 +454,7 @@ function dailyEvent(type, val) {
 }
 dailyRoll();
 // ---------- Statistik ----------
-const STAT_NUM = ['runs', 'totalDist', 'bestDist', 'bestCombo', 'bestClean', 'coinsTotal', 'near'];
+const STAT_NUM = ['runs', 'totalDist', 'bestDist', 'bestCombo', 'bestClean', 'coinsTotal', 'near', 'dares'];
 let stats = store.get('stats', {});
 if (!stats || typeof stats !== 'object' || Array.isArray(stats)) stats = {};
 const cleanNum = v => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : 0);
@@ -465,6 +466,7 @@ function bookStats(g) {
   stats.totalDist += d - g.statDist; g.statDist = d;
   stats.coinsTotal += g.coins - (g.statCoins || 0); g.statCoins = g.coins;
   stats.near += g.near - (g.statNear || 0); g.statNear = g.near;
+  stats.dares += (g.dares || 0) - (g.statDares || 0); g.statDares = g.dares || 0;
   stats.bestDist = Math.max(stats.bestDist, d);
   stats.bestCombo = Math.max(stats.bestCombo, g.maxCombo);
   stats.bestClean = Math.max(stats.bestClean, Math.floor(Math.max(g.maxClean, g.dist - g.cleanFrom)));
@@ -591,6 +593,7 @@ function newGame() {
     pu: { magnet: 0, double: 0, boots: 0, jet: 0 },
     spawnAcc: 0, rows: 0, nextGap: 24, combo: 0, comboT: 0, bonus: 0, mult: scoreMult(), revives: 0, bankedCoins: 0, banked: false, cleanFrom: 0, onRoof: false, lastFree: [0, 1, 2], shake: 0,
     pat: null, patIn: 1 + Math.floor(Math.random() * 4), breathQ: false, zoneRow: undefined, near: 0, nearToastT: 0, armor: hero.id === 'bastion' ? 1 : 0, maxCombo: 0, maxClean: 0, statDist: 0, counted: false,
+    dare: null, gateZone: -1, dares: 0, // Mutprobe: { left: Meter, pot: Münzen im Topf }
     letters: 0, helds: 0, letterIn: 10 + Math.floor(Math.random() * 4), heroQ: false, // H-E-L-D: gesammelte Buchstaben (0–4) im laufenden Durchgang
     power: 0, shield: 0, invuln: 0, bumpGrace: 0, stumble: 0, flash: 0,
     villain: 1.0, // 0 = nah, 1 = weg
@@ -654,7 +657,10 @@ function spawnRow(z) {
   if (P) {
     const st = P.step;
     types = ['none', 'none', 'none'];
-    if (P.id === 'breath') { coinLane = [1, 0, 1, 2, 1][st]; arc = false; extras = false; }
+    if (P.id === 'breath') {
+      coinLane = [1, 0, 1, 2, 1][st]; arc = false; extras = false;
+      if (st === 2 && g.zoneRow >= 1 && !g.dare && g.gateZone !== g.zoneRow) { g.gateZone = g.zoneRow; g.items.push({ type: 'gate', lane: pickOf([0, 2]), z: z + 4, y: 0 }); } // Mutprobe-Tor auf einer Seitenspur
+    }
     else if (P.id === 'hero') { coinLane = -2; arc = false; extras = false; }
     else if (P.id === 'slalom') {
       types[P.seq[st]] = 'bus'; noRamp = true;
@@ -732,12 +738,13 @@ function spawnRow(z) {
   if (arc && bLane >= 0 && bLane !== letterOver && (P && P.id === 'rsr' || Math.random() < 0.5)) {
     for (let k = -2; k <= 2; k++) game.items.push({ type: 'coin', lane: bLane, z: z + k * 1.8, y: 1.2 + (1 - (k * k) / 4) * 1.3 });
   }
+  if (g.dare) extras = false; // Preis der Wette: keine Energiekugeln und Power-ups
   if (extras && free.length && Math.random() < 0.14) {
     const lane = free[Math.floor(Math.random() * free.length)];
     game.items.push({ type: 'orb', lane, z: z + 6, y: 1.2 });
   }
   // Power-up etwa jede 6. Reihe (nicht ganz am Anfang)
-  if (free.length && game.rows > 6 && game.rows % 6 === 0) {
+  if (free.length && game.rows > 6 && game.rows % 6 === 0 && !g.dare) {
     const lane = free[Math.floor(Math.random() * free.length)];
     const kinds = Object.keys(POWERUPS);
     game.items.push({ type: 'pu', kind: kinds[Math.floor(Math.random() * kinds.length)], lane, z: z + 3, y: 1.3 });
@@ -786,6 +793,7 @@ function bump() {
   if (game.stumble > 0) { die('Zweimal gestolpert – Dr. Krake hat dich!', 'stumble'); return; }
   game.maxClean = Math.max(game.maxClean, game.dist - game.cleanFrom);
   game.stumble = 4; game.bumpGrace = 0.6; game.flash = 0.25; game.shake = 0.35; game.cleanFrom = game.dist; sfx.bump(); // Schonfrist nur gegen Doppel-Stolpern
+  if (game.dare) { game.dare = null; toast('MUTPROBE VERLOREN', '#ff5a5a'); return; } // Topf verfällt
   toast('Achtung!', '#ff5a5a');
 }
 function activatePower() {
@@ -872,6 +880,11 @@ function update(dt) {
   const v = g.speed * (dashing ? 1.7 : 1) * (g.stumble > 3.4 ? 0.6 : 1);
   const d = v * dt;
   g.dist += d;
+  if (g.dare && (g.dare.left -= d) <= 0) { // Mutprobe geschafft: Topf doppelt auszahlen
+    const won = g.dare.pot * 2; g.dare = null;
+    g.coins += won; if (won) mEvent('coins', won); g.bonus += 100; g.dares++; mEvent('dares', 1);
+    toast('MUTPROBE GESCHAFFT  +' + won, '#ffd84a'); sfx.unlock();
+  }
 
   // Timer
   const hadPower = g.power > 0;
@@ -952,17 +965,11 @@ function update(dt) {
       const ok = g.invuln <= 0 && !swinging && !dashing && g.pu.jet <= 0 && !(g.power > 0 && h.power !== 'shield') && !g.onRoof;
       if (ok) {
         if (o.type === 'barrier') o.nc = o.lane === curLane && g.t - p.tJump <= 0.28;
-        else if (o.type === 'bar') o.nc = o.lane === curLane && p.slide > 0 && g.t - p.tSlide <= 0.22;
+        else if (o.type === 'bar' || o.type === 'crate') o.nc = o.lane === curLane && p.slide > 0 && g.t - p.tSlide <= 0.22;
         else if (o.type === 'bus') o.nc = o.lane === p.fromLane && curLane !== o.lane && g.t - p.tLane <= 0.30;
       }
     }
-    if (o.nc && o.z + o.len < -0.45) { // vollständig passiert, ohne zu sterben
-      o.nc = false;
-      g.bonus += 25; g.near++;
-      if (g.power <= 0) g.energy = Math.min(100, g.energy + 4 * upgMul('energy'));
-      mEvent('near', 1);
-      if (g.nearToastT <= 0) { g.nearToastT = 4; sfx.orb(); toast('HAARSCHARF  +25', '#7fe6ff'); }
-    }
+    if (o.nc && o.z + o.len < -0.45) { o.nc = false; nearBonus(); } // vollständig passiert, ohne zu sterben
   }
   for (const o of g.obs) {
     if (o.lane !== curLane || o.z > 0.45 || o.z + o.len < -0.45) continue;
@@ -975,7 +982,9 @@ function update(dt) {
     if (o.type === 'crate' && p.slide > 0) { // durchgerollt: Kiste zerfällt, Münzen und Energie
       o.gone = true; burst(laneX(o.lane), 1.0, 1.2, '#c98a4a', 16);
       const n = g.pu.double > 0 ? 10 : 5;
-      g.coins += n; mEvent('coins', n); mEvent('crates', 1);
+      if (g.dare) g.dare.pot += n; else { g.coins += n; mEvent('coins', n); }
+      mEvent('crates', 1);
+      if (o.nc) { o.nc = false; nearBonus(); } // Kisten-Haarscharf: Rolle im letzten Moment
       if (g.power <= 0) g.energy = Math.min(100, g.energy + 6 * upgMul('energy'));
       sfx.crate(); continue;
     }
@@ -1006,13 +1015,13 @@ function update(dt) {
     const ix = it.x ?? laneX(it.lane);
     if (!it.mag) {
       if (Math.abs(ix - p.x) > 1.1 || Math.abs(it.z) > 0.9) continue;
-      if (Math.abs(it.y - cy) > 1.6) continue;
+      if (Math.abs(it.y - cy) > (it.type === 'gate' ? 2.0 : 1.6)) continue;
     }
     it.gone = true;
     if (it.type === 'coin') {
-      g.coins += g.pu.double > 0 ? 2 : 1;
+      if (g.dare) g.dare.pot += g.pu.double > 0 ? 2 : 1; // Mutprobe: in den Topf, Missionen erst bei Auszahlung
+      else { g.coins += g.pu.double > 0 ? 2 : 1; mEvent('coins', g.pu.double > 0 ? 2 : 1); }
       if (g.power <= 0) g.energy = Math.min(100, g.energy + 2 * upgMul('energy'));
-      mEvent('coins', g.pu.double > 0 ? 2 : 1);
       burst(ix, it.y, 1.2, '#ffd84a', 4);
       g.combo++; g.comboT = h.id === 'volt' ? 2.4 : 1.6; g.maxCombo = Math.max(g.maxCombo, g.combo); sfx.coin(g.combo); mEvent('combo', g.combo);
       if (g.combo % 10 === 0) { const cb = Math.min(100, g.combo * 5); g.bonus += cb; toast(`KOMBO x${g.combo}  +${cb}`, '#ffd84a'); }
@@ -1020,6 +1029,8 @@ function update(dt) {
       g.letters = Math.min(4, g.letters + 1); burst(ix, it.y, 1.2, '#ffe9a8', 10); sfx.letter(g.letters);
       if (g.letters >= 4) { g.helds++; g.heroQ = true; g.bonus += 250; mEvent('held', 1); toast('H-E-L-D  HELDENLAUF!  +250', '#ffd84a'); }
       else toast('BUCHSTABE ' + HELD.slice(0, g.letters).join(' ') + ' ' + '_ '.repeat(4 - g.letters).trim(), '#ffe9a8');
+    } else if (it.type === 'gate') { // Mutprobe annehmen
+      g.dare = { left: 400, pot: 0 }; sfx.pickup(); toast('MUTPROBE: 400 m OHNE STOLPERN', '#ffd84a');
     } else if (it.type === 'pu') {
       const pu = POWERUPS[it.kind];
       g.pu[it.kind] = pu.time * upgMul('pickup'); mEvent('pickups', 1);
@@ -1042,6 +1053,13 @@ function update(dt) {
   cam.y += (3.4 + p.y * 0.3 - cam.y) * Math.min(1, dt * 4);
 }
 
+function nearBonus() {
+  const g = game;
+  g.bonus += 25; g.near++;
+  if (g.power <= 0) g.energy = Math.min(100, g.energy + 4 * upgMul('energy'));
+  mEvent('near', 1);
+  if (g.nearToastT <= 0) { g.nearToastT = 4; sfx.orb(); toast('HAARSCHARF  +25', '#7fe6ff'); }
+}
 function smash(o) { o.gone = true; burst(laneX(o.lane), 1.2, 1.5, '#ffffff', 16); }
 function burst(x, y, z, col, n) {
   for (let i = 0; i < n; i++) game.parts.push({ x, y, z, vx: (Math.random() - .5) * 8, vy: Math.random() * 7, vz: (Math.random() - .3) * 6, life: .6 + Math.random() * .4, col });
@@ -1066,6 +1084,7 @@ function die(msg, cause) {
   const g = game;
   if (g.dead) return;
   g.cause = cause || 'other';
+  g.dare = null; // Topf verfällt
   g.dead = true; g.flash = 0.4; g.shake = 0.7;
   sfx.crash(); sfx.stopMusic();
   burst(g.p.x, 1, 0.5, g.hero.color, 24);
@@ -1465,6 +1484,7 @@ const M = {
   warn: basic('#ff7a1a'),
   dark: mat('#151826', { r: 0.7 }),
   crate: mat('#b07a3a', { r: 0.8 }),
+  gate: mat('#ffd84a', { m: 0.6, r: 0.3, e: '#a86a00', ei: 0.4 }),
 };
 const busMats = { 48: mat('#f5b818', { m: 0.3, r: 0.45 }), 200: mat('#2a8be0', { m: 0.3, r: 0.45 }), 350: mat('#e0303f', { m: 0.3, r: 0.45 }) };
 const G_RAMP = new THREE.ExtrudeGeometry(new THREE.Shape().moveTo(0, 0).lineTo(4, 0).lineTo(4, 3.1).lineTo(0, 0), { depth: 2, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-1, 0, 0);
@@ -1533,6 +1553,7 @@ const coinMat = mat('#ffc93a', { m: 0.55, r: 0.28, e: '#a86a00', ei: 0.55 });
 const G_ORB = new THREE.SphereGeometry(0.28, 18, 14);
 const G_PU = new THREE.SphereGeometry(0.46, 22, 16);
 const G_RING = new THREE.TorusGeometry(0.56, 0.06, 8, 36);
+const G_GATE = new THREE.TorusGeometry(1.0, 0.09, 10, 40);
 const puIconMats = {};
 function puIconMat(kind) {
   if (!puIconMats[kind]) {
@@ -1559,6 +1580,9 @@ function makeItem(it) {
   } else if (it.type === 'letter') { // Platzhalter Buchstabe H-E-L-D – Feinschliff Welt-Agent
     g.add(glow('#ffd84a', 2.6, 0.7));
     const sp = new THREE.Sprite(letterMat(it.ch)); sp.scale.set(1.3, 1.3, 1); g.add(sp);
+  } else if (it.type === 'gate') { // Platzhalter Mutprobe-Tor (Torus, statisch) – Feinschliff Grafik-Welt
+    g.add(mesh(G_GATE, M.gate, 0, 1.1, 0, 1, 1, 1, false));
+    const gl = glow('#ffd84a', 3.2, 0.45); gl.position.y = 1.1; g.add(gl);
   } else {
     const col = POWERUPS[it.kind].color;
     g.add(mesh(G_PU, mat('#151838', { m: 0.6, r: 0.3 }), 0, 0, 0, 1, 1, 1, false));
@@ -1576,6 +1600,8 @@ function placeItem(it, m, t) {
     const s = it.mag ? 1 - it.mag.t * 0.45 : 1; m.scale.set(s, s, s);
   } else if (it.type === 'letter') {
     m.position.set(x, it.y + Math.sin(t * 2 + it.z) * 0.08, -it.z);
+  } else if (it.type === 'gate') {
+    m.position.set(x, it.y, -it.z);
   } else if (it.type === 'orb') {
     m.position.set(x, it.y + Math.sin(t * 4 + it.z) * 0.12, -it.z);
     const s = 1 + Math.sin(t * 8) * 0.1; m.scale.set(s, s, s);
@@ -2120,10 +2146,11 @@ function updateHUD() {
   if (pn !== u.pn) { u.pn = pn; $('powerName').textContent = pn; }
   const active = Object.keys(POWERUPS).filter(k => g.pu[k] > 0);
   const cmb = g.combo >= 5 ? g.combo : 0;
-  const sig = active.map(k => k + Math.ceil(g.pu[k] * 2)).join() + '|' + cmb;
+  const dare = g.dare ? `Mutprobe ${Math.max(0, Math.ceil(g.dare.left / 10) * 10)} m · ${g.dare.pot}` : '';
+  const sig = active.map(k => k + Math.ceil(g.pu[k] * 2)).join() + '|' + cmb + '|' + dare;
   if (sig !== u.sig) {
     u.sig = sig;
-    $('pubar').innerHTML = active.map(k => `<div class="pu" style="--c:${POWERUPS[k].color}"><svg class="ring" viewBox="0 0 38 38"><circle cx="19" cy="19" r="17"/><circle cx="19" cy="19" r="17" pathLength="100" stroke-dashoffset="${Math.round(100 - Math.min(100, 100 * g.pu[k] / (POWERUPS[k].time * upgMul('pickup'))))}"/></svg><svg class="ic"><use href="#i-${k}"/></svg></div>`).join('') + (cmb ? `<div class="combo">Kombo ×${cmb}</div>` : '');
+    $('pubar').innerHTML = active.map(k => `<div class="pu" style="--c:${POWERUPS[k].color}"><svg class="ring" viewBox="0 0 38 38"><circle cx="19" cy="19" r="17"/><circle cx="19" cy="19" r="17" pathLength="100" stroke-dashoffset="${Math.round(100 - Math.min(100, 100 * g.pu[k] / (POWERUPS[k].time * upgMul('pickup'))))}"/></svg><svg class="ic"><use href="#i-${k}"/></svg></div>`).join('') + (cmb ? `<div class="combo">Kombo ×${cmb}</div>` : '') + (dare ? `<div class="combo">${dare}</div>` : '');
   }
 }
 
