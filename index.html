@@ -598,7 +598,7 @@ function newGame() {
     spawnAcc: 0, rows: 0, nextGap: 24, combo: 0, comboT: 0, bonus: 0, mult: scoreMult(), revives: 0, bankedCoins: 0, banked: false, cleanFrom: 0, onRoof: false, lastFree: [0, 1, 2], shake: 0,
     pat: null, patIn: 1 + Math.floor(Math.random() * 4), breathQ: false, zoneRow: undefined, near: 0, nearToastT: 0, armor: hero.id === 'bastion' ? 1 : 0, maxCombo: 0, maxClean: 0, statDist: 0, counted: false,
     dare: null, gateZone: -1, dares: 0, // Mutprobe: { left: Meter, pot: Münzen im Topf }
-    boss: null, bossAt: 1500, bossQ: false, bossRows: 0, krakes: 0, // Krake-Begegnung (Daten siehe updateBoss)
+    boss: null, bossAt: 2000, bossQ: false, bossRows: 0, krakes: 0, // Krake-Begegnung (Daten siehe updateBoss)
     letters: 0, helds: 0, letterIn: 10 + Math.floor(Math.random() * 4), heroQ: false, // H-E-L-D: gesammelte Buchstaben (0–4) im laufenden Durchgang
     power: 0, shield: 0, invuln: 0, bumpGrace: 0, stumble: 0, flash: 0,
     villain: 1.0, // 0 = nah, 1 = weg
@@ -1118,7 +1118,7 @@ function updateBoss(dt, curLane) {
         if (hitMe) { A.hit = true; bump(); } // nur Stolpern; Schild/Panzerung/Schonfrist/Dash/Schwung schützen wie überall
       }
       if (A.t > A.warn + A.win) { B.atk = null; B.n++; B.k = 0; }
-    } else if (B.n >= BOSS.attacks) { B.phase = 'out'; B.t = 0; g.bossAt = g.dist + 1800; toast('Dr. Krake zieht ab', '#ffffff'); }
+    } else if (B.n >= BOSS.attacks) { B.phase = 'out'; B.t = 0; g.bossAt = g.dist + 3000; toast('Dr. Krake zieht ab', '#ffffff'); }
   } else { // out
     B.y = 6.5 + 5.5 * Math.min(1, B.t / BOSS.outT);
     if (B.t >= BOSS.outT) g.boss = null;
